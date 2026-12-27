@@ -247,7 +247,12 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     WifiConnStatus.ERROR -> { _ui.value = _ui.value.copy(errorMessage = ws.error); refreshStage() }
-                    else -> refreshStage()
+                    else -> {
+                        if (ws.status == WifiConnStatus.REQUESTING && userWantsConnection &&
+                            session.state.value != DashState.IDLE
+                        ) resetAfterLinkLoss()
+                        refreshStage()
+                    }
                 }
             }
         }
@@ -255,7 +260,10 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             session.state.collect { state ->
                 refreshStage()
-                if (state == DashState.READY) startStream()
+                if (state == DashState.READY) {
+                    _ui.update { it.copy(errorMessage = null) }
+                    startStream()
+                }
             }
         }
 
@@ -436,6 +444,22 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         location.stop()
         DashKeepAliveService.stop(getApplication())
         refreshStage()
+    }
+
+    /**
+     * The dash WiFi dropped mid-ride. The old session's sockets belong to the dead network,
+     * and a session left in STREAMING would block the reconnect, so close it here. The
+     * WiFi manager reconnects by itself, and the CONNECTED branch then opens a new session.
+     * The destination, route, ride recording and Google guidance are all kept.
+     */
+    private suspend fun resetAfterLinkLoss() {
+        DebugLog.w("DashViewModel") { "Dash link lost, resetting the session for reconnect" }
+        streamJob?.cancelAndJoin()
+        teardown()
+        session.disconnect()
+        // disconnect() clears navigation mode; restore it so the new session opens in it.
+        if (destLat != null) session.updateRouteCard(_ui.value.destinationName.orEmpty())
+        _ui.update { it.copy(errorMessage = "Link lost, reconnecting…") }
     }
 
     // ── Ride recording (the connected session) ───────────────────────────────
