@@ -1,0 +1,163 @@
+package com.example.opendash.ui.components
+
+import android.annotation.SuppressLint
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.example.opendash.dash.nav.GeoPoint
+import com.example.opendash.google.DashMapType
+import com.example.opendash.google.GoogleNavConfig
+import com.example.opendash.google.GoogleNavEngine
+import com.example.opendash.google.MapEngine
+import com.example.opendash.util.DebugLog
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
+import com.google.android.gms.maps.model.MarkerOptions
+import com.google.android.gms.maps.model.PolylineOptions
+import kotlinx.coroutines.delay
+
+/**
+ * The map on the phone's own screen. Google Maps when the rider has chosen Google and
+ * saved a key, otherwise the keyless OpenFreeMap map in [OpenDashMap].
+ */
+@Composable
+fun PhoneMap(
+    riderLat: Double?,
+    riderLng: Double?,
+    dest: Pair<Double, Double>?,
+    routePoints: List<GeoPoint>,
+    hasLocationPermission: Boolean,
+    modifier: Modifier = Modifier,
+    fitRoute: Boolean = false,
+    navMode: Boolean = false,
+    riderBearing: Float = 0f,
+    navZoom: Int = 17,
+) {
+    val context = LocalContext.current
+    val config = remember { GoogleNavConfig.get(context) }
+    val wantGoogle = config.engine == MapEngine.GOOGLE && config.hasKey
+    val mapView = remember(wantGoogle) {
+        if (!wantGoogle) null else runCatching {
+            // The key must reach the SDK before its first map is created.
+            GoogleNavEngine.get(context.applicationContext as Application).applyKey()
+            MapView(context).apply { onCreate(null); onStart() }
+        }.onFailure { DebugLog.w("PhoneMap") { "Google map unavailable: ${it.message}" } }.getOrNull()
+    }
+
+    if (mapView == null) {
+        OpenDashMap(
+            riderLat, riderLng, dest, routePoints, hasLocationPermission,
+            modifier, fitRoute, navMode, riderBearing,
+        )
+        return
+    }
+
+    var map by remember { mutableStateOf<GoogleMap?>(null) }
+    var type by remember { mutableStateOf(config.mapType) }
+
+    // Stop drawing while the phone is locked or another app is in front.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(mapView, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(observer)
+        mapView.getMapAsync { map = it }
+        onDispose {
+            map = null
+            lifecycle.removeObserver(observer)
+            runCatching { mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+        }
+    }
+
+    LaunchedEffect(map, type, hasLocationPermission) {
+        map?.let { setUp(it, type, hasLocationPermission) }
+    }
+
+    // Route line and destination pin.
+    LaunchedEffect(map, routePoints, dest) {
+        val m = map ?: return@LaunchedEffect
+        runCatching {
+            m.clear()
+            if (routePoints.size >= 2) m.addPolyline(
+                PolylineOptions().addAll(routePoints.map { LatLng(it.lat, it.lng) })
+                    .color(0xFF4285F4.toInt()).width(14f)
+            )
+            dest?.let { m.addMarker(MarkerOptions().position(LatLng(it.first, it.second))) }
+        }
+    }
+
+    // Camera: whole route on the planning screen, tilted and turning with the bike on a ride.
+    LaunchedEffect(map, riderLat, riderLng, riderBearing, navMode, navZoom, fitRoute, routePoints, dest) {
+        val m = map ?: return@LaunchedEffect
+        // Fitting a route needs the map to have been laid out.
+        while (mapView.width == 0) delay(50)
+        runCatching {
+            when {
+                fitRoute && routePoints.size >= 2 -> {
+                    val b = LatLngBounds.Builder()
+                    routePoints.forEach { b.include(LatLng(it.lat, it.lng)) }
+                    m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 110))
+                }
+                riderLat != null && riderLng != null -> m.animateCamera(
+                    CameraUpdateFactory.newCameraPosition(
+                        CameraPosition.Builder().target(LatLng(riderLat, riderLng))
+                            .zoom(if (navMode) navZoom.toFloat() else 15.5f)
+                            .tilt(if (navMode) 50f else 0f)
+                            .bearing(if (navMode) riderBearing else 0f)
+                            .build()
+                    ),
+                    600, null,
+                )
+                dest != null -> m.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(dest.first, dest.second), 13f)
+                )
+            }
+        }
+    }
+
+    Box(modifier) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        FilledTonalButton(
+            onClick = {
+                type = if (type == DashMapType.NORMAL) DashMapType.SATELLITE else DashMapType.NORMAL
+                config.mapType = type
+                GoogleNavEngine.get(context.applicationContext as Application).applyMapType()
+            },
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) { Text(if (type == DashMapType.NORMAL) "Satellite" else "Map", fontSize = 11.sp) }
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun setUp(map: GoogleMap, type: DashMapType, locationAllowed: Boolean) {
+    runCatching { map.mapType = type.google }
+    runCatching { map.isTrafficEnabled = true }
+    runCatching { map.uiSettings.isMyLocationButtonEnabled = false }
+    if (locationAllowed) runCatching { map.isMyLocationEnabled = true }
+}

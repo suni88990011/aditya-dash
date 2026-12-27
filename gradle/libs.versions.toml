@@ -21,7 +21,7 @@ playServicesMaps = "19.0.0"
 maplibre = "11.8.0"
 maplibreAnnotation = "3.0.2"
 securityCrypto = "1.1.0-alpha06"
-googleNavigation = "7.9.0"
+googleNavigation = "7.9.1"
 desugarJdkLibs = "2.1.5"
 
 [libraries]

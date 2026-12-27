@@ -58,7 +58,7 @@ jobs:
         timeout-minutes: 15
         run: |
           chmod +x gradlew
-          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleFullDebug
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:testFullDebugUnitTest :app:assembleFullDebug
 
       - name: List APKs and signing fingerprint
         run: |

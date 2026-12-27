@@ -133,7 +133,7 @@ class MapRenderer(private val tiles: TileProvider) {
         }
 
         // ── Tiles (padded when rotating so corners are covered) ──
-        val pad = if (rotate) (maxOf(w, h) * 0.45).toInt() else 0
+        val pad = if (rotate) (maxOf(w, h) * (if (tilt) 0.8 else 0.45)).toInt() else 0
         val txMin = Math.floorDiv((left - pad).toInt(), ts)
         val tyMin = Math.floorDiv((top - pad).toInt(), ts)
         val txMax = Math.floorDiv((left + w + pad).toInt(), ts)

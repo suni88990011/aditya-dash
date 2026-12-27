@@ -17,8 +17,8 @@ import android.os.SystemClock
 import com.example.opendash.dash.nav.GeoPoint
 import com.example.opendash.dash.video.DashEncoder
 import com.example.opendash.util.DebugLog
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.model.FollowMyLocationOptions
 import com.google.android.libraries.navigation.ForceNightMode
 import com.google.android.libraries.navigation.NavigationApi
 import com.google.android.libraries.navigation.NavigationViewForAuto
@@ -84,7 +84,8 @@ class GoogleNavEngine private constructor(private val app: Application) {
     /** True when the saved key differs from the one the SDK started with. */
     val keyChangeNeedsRestart: Boolean get() = keyApplied != null && keyApplied != config.apiKey
     val termsAccepted: Boolean
-        get() = applyKey() && runCatching { NavigationApi.areTermsAccepted(app) }.getOrDefault(false)
+        get() = applyKey() &&
+            (config.termsAccepted || runCatching { NavigationApi.areTermsAccepted(app) }.getOrDefault(false))
     val isActive: Boolean
         get() = _state.value.status.let {
             it == GoogleNavStatus.STARTING || it == GoogleNavStatus.ROUTING || it == GoogleNavStatus.GUIDING
@@ -94,7 +95,7 @@ class GoogleNavEngine private constructor(private val app: Application) {
     fun isFrameFresh(maxAgeMs: Long = STALE_MS): Boolean =
         haveFrame && SystemClock.uptimeMillis() - lastFrameAt < maxAgeMs
 
-    private fun applyKey(): Boolean {
+    fun applyKey(): Boolean {
         val key = config.apiKey
         if (key.isBlank()) return false
         // The SDK accepts a key once per app launch. A changed key takes effect after
@@ -115,6 +116,7 @@ class GoogleNavEngine private constructor(private val app: Application) {
         if (!applyKey()) { onResult(false); return }
         runCatching {
             NavigationApi.showTermsAndConditionsDialog(activity, "Aditya Dash") { accepted ->
+                if (accepted) config.termsAccepted = true
                 onResult(accepted)
             }
         }.onFailure {
@@ -125,17 +127,22 @@ class GoogleNavEngine private constructor(private val app: Application) {
 
     /**
      * Start Google guidance to a destination and begin drawing the map off-screen.
-     * [onFailed] fires (on the main thread) if Google cannot be used, so the caller can
-     * fall back to the offline engine.
+     * [onGuiding] fires once Google has a route. [onFailed] fires if Google cannot be used,
+     * so the caller can fall back to the offline engine; its second argument is true when
+     * trying again later may work (no signal, no GPS fix yet). Both on the main thread.
      */
-    fun start(name: String, lat: Double, lng: Double, voice: Boolean, onFailed: (String) -> Unit) {
-        if (!applyKey()) { fail("Add your Google API key in Settings", onFailed); return }
-        if (!termsAccepted) { fail("Accept the Google navigation terms in Settings", onFailed); return }
+    fun start(
+        name: String, lat: Double, lng: Double, voice: Boolean,
+        onGuiding: () -> Unit, onFailed: (String, Boolean) -> Unit,
+    ) {
+        if (!applyKey()) { fail("Add your Google API key in Settings", false, onFailed); return }
+        if (!termsAccepted) { fail("Accept the Google navigation terms in Settings", false, onFailed); return }
+        val run = ++generation
         _state.value = GoogleNavState(GoogleNavStatus.STARTING)
         haveFrame = false
         GoogleNavInfoService.clear()
 
-        val begin: (Navigator) -> Unit = { nav -> route(nav, name, lat, lng, voice, onFailed) }
+        val begin: (Navigator) -> Unit = { nav -> if (run == generation) route(nav, run, name, lat, lng, voice, onGuiding, onFailed) }
         navigator?.let { begin(it); return }
         runCatching {
             NavigationApi.getNavigator(app, object : NavigationApi.NavigatorListener {
@@ -146,26 +153,30 @@ class GoogleNavEngine private constructor(private val app: Application) {
                     begin(nav)
                 }
                 override fun onError(errorCode: Int) {
+                    if (run != generation) return
                     fail(
                         when (errorCode) {
                             NavigationApi.ErrorCode.NOT_AUTHORIZED ->
                                 "Google rejected the API key. Check that the Navigation SDK is enabled for it"
                             NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED ->
-                                "Accept the Google navigation terms in Settings"
+                                "Google says its terms are not accepted. Open Settings and accept them again"
                             NavigationApi.ErrorCode.NETWORK_ERROR -> "No internet for Google navigation"
                             NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING -> "Location permission is missing"
                             else -> "Google navigation error $errorCode"
                         },
+                        // Some SDK builds report a bad connection as "terms not accepted".
+                        errorCode == NavigationApi.ErrorCode.NETWORK_ERROR ||
+                            errorCode == NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED,
                         onFailed,
                     )
                 }
             })
-        }.onFailure { fail("Google navigation unavailable: ${it.message}", onFailed) }
+        }.onFailure { fail("Google navigation unavailable: ${it.message}", false, onFailed) }
     }
 
     private fun route(
-        nav: Navigator, name: String, lat: Double, lng: Double, voice: Boolean,
-        onFailed: (String) -> Unit,
+        nav: Navigator, run: Int, name: String, lat: Double, lng: Double, voice: Boolean,
+        onGuiding: () -> Unit, onFailed: (String, Boolean) -> Unit,
     ) {
         _state.value = GoogleNavState(GoogleNavStatus.ROUTING)
         setVoice(voice)
@@ -190,42 +201,44 @@ class GoogleNavEngine private constructor(private val app: Application) {
 
         val waypoint = runCatching {
             Waypoint.builder().setLatLng(lat, lng).setTitle(name.ifBlank { "Destination" }).build()
-        }.getOrElse { fail("Invalid destination", onFailed); return }
+        }.getOrElse { fail("Invalid destination", false, onFailed); return }
         val options = RoutingOptions().travelMode(RoutingOptions.TravelMode.TWO_WHEELER)
 
         runCatching {
             nav.setDestination(waypoint, options).setOnResultListener { status ->
-                when (status) {
+                // The rider picked another place, or stopped, while Google was routing.
+                if (run == generation) when (status) {
                     Navigator.RouteStatus.OK -> {
                         runCatching { nav.startGuidance() }
                         ensureDisplay()
                         _state.value = GoogleNavState(GoogleNavStatus.GUIDING, route = exportRoute(nav))
+                        onGuiding()
                         runCatching {
                             nav.addRouteChangedListener {
-                                _state.value = _state.value.copy(route = exportRoute(nav))
+                                if (run == generation) _state.value = _state.value.copy(route = exportRoute(nav))
                             }
                         }
                     }
-                    Navigator.RouteStatus.NETWORK_ERROR -> fail("No internet for Google routing", onFailed)
-                    Navigator.RouteStatus.NO_ROUTE_FOUND -> fail("Google found no route", onFailed)
+                    Navigator.RouteStatus.NETWORK_ERROR -> fail("No internet for Google routing", true, onFailed)
+                    Navigator.RouteStatus.NO_ROUTE_FOUND -> fail("Google found no route", false, onFailed)
                     Navigator.RouteStatus.LOCATION_DISABLED,
-                    Navigator.RouteStatus.LOCATION_UNKNOWN -> fail("Waiting for GPS. Try again in a moment", onFailed)
-                    Navigator.RouteStatus.QUOTA_CHECK_FAILED -> fail("Google API quota or billing problem", onFailed)
-                    else -> fail("Google routing failed: $status", onFailed)
+                    Navigator.RouteStatus.LOCATION_UNKNOWN -> fail("Google is waiting for GPS", true, onFailed)
+                    Navigator.RouteStatus.QUOTA_CHECK_FAILED -> fail("Google API quota or billing problem", false, onFailed)
+                    else -> fail("Google routing failed: $status", true, onFailed)
                 }
             }
-        }.onFailure { fail("Google routing failed: ${it.message}", onFailed) }
+        }.onFailure { fail("Google routing failed: ${it.message}", false, onFailed) }
     }
 
     private fun exportRoute(nav: Navigator): List<GeoPoint> = runCatching {
         nav.routeSegments.flatMap { seg -> seg.latLngs.map { GeoPoint(it.latitude, it.longitude) } }
     }.getOrDefault(emptyList())
 
-    private fun fail(message: String, onFailed: (String) -> Unit) {
+    private fun fail(message: String, canRetry: Boolean, onFailed: (String, Boolean) -> Unit) {
         DebugLog.w(TAG) { message }
         stopInternal()
         _state.value = GoogleNavState(GoogleNavStatus.ERROR, message)
-        onFailed(message)
+        onFailed(message, canRetry)
     }
 
     fun setVoice(enabled: Boolean) {
@@ -242,7 +255,12 @@ class GoogleNavEngine private constructor(private val app: Application) {
         _state.value = GoogleNavState(GoogleNavStatus.IDLE)
     }
 
+    /** Raised by every start and stop, so late SDK callbacks from an older trip are ignored. */
+    private var generation = 0
+
     private fun stopInternal() {
+        generation++
+        followZoom = null
         runCatching { navigator?.stopGuidance() }
         runCatching { navigator?.clearDestinations() }
         runCatching { navigator?.unregisterServiceForNavUpdates() }
@@ -258,18 +276,43 @@ class GoogleNavEngine private constructor(private val app: Application) {
 
     private fun zoomBy(delta: Float) {
         val m = map ?: return
-        runCatching { m.animateCamera(CameraUpdateFactory.zoomBy(delta)) }
-        // The SDK stops following once the camera is moved by hand; resume after a pause.
+        // Zoom while still following the bike, then go back to automatic after a pause.
+        followZoom = ((followZoom ?: m.cameraPosition.zoom) + delta).coerceIn(10f, 20f)
+        follow()
         main.removeCallbacks(refollow)
         main.postDelayed(refollow, REFOLLOW_MS)
     }
 
-    private val refollow = Runnable { runCatching { map?.followMyLocation(perspective) } }
+    /** Fixed zoom while following, or null for Google's own automatic zoom. */
+    private var followZoom: Float? = null
+
+    private val refollow = Runnable { followZoom = null; follow() }
+
+    private fun follow() {
+        val m = map ?: return
+        val zoom = followZoom
+        runCatching {
+            if (zoom == null) m.followMyLocation(perspective)
+            else m.followMyLocation(perspective, FollowMyLocationOptions.builder().setZoomLevel(zoom).build())
+        }.onFailure { DebugLog.w(TAG) { "Follow camera failed: ${it.message}" } }
+    }
+
+    /** Speed-based zoom from the ride loop. Null hands zooming back to Google. */
+    fun setFollowZoom(level: Float?) {
+        if (level == followZoom) return
+        main.removeCallbacks(refollow)
+        followZoom = level
+        follow()
+    }
+
+    fun applyMapType() {
+        runCatching { map?.mapType = config.mapType.google }
+    }
 
     fun setHeadingUp(headingUp: Boolean) {
         perspective = if (headingUp) GoogleMap.CameraPerspective.TILTED
                       else GoogleMap.CameraPerspective.TOP_DOWN_NORTH_UP
-        runCatching { map?.followMyLocation(perspective) }
+        follow()
     }
 
     fun applyNightMode() {
@@ -307,8 +350,9 @@ class GoogleNavEngine private constructor(private val app: Application) {
                 map = m
                 runCatching { m.isTrafficEnabled = true }
                 runCatching { m.setBuildingsEnabled(false) }
+                applyMapType()
                 applyNightMode()
-                runCatching { m.followMyLocation(perspective) }
+                follow()
             }
             reader = r; display = vd; presentation = p; mapView = view
             DebugLog.i(TAG) { "Off-screen Google map display up (${w}x$h at $DISPLAY_DPI dpi)" }
@@ -383,7 +427,7 @@ class GoogleNavEngine private constructor(private val app: Application) {
          */
         private const val DISPLAY_DPI = 213
         private const val STALE_MS = 4_000L
-        private const val REFOLLOW_MS = 8_000L
+        private const val REFOLLOW_MS = 30_000L
 
         @Volatile private var instance: GoogleNavEngine? = null
         fun get(app: Application): GoogleNavEngine =

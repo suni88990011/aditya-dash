@@ -98,6 +98,9 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
     }
 
     val streaming = ui.stage == ConnStage.STREAMING
+    val googleEngine = remember {
+        com.example.opendash.google.GoogleNavEngine.get(context.applicationContext as android.app.Application)
+    }
 
     // Auto-connect on opening the Dash screen, so the rider doesn't tap "Connect" every
     // ride — just open the app. Fires once; if the dash is off it errors out quietly and
@@ -278,18 +281,31 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
                     .border(6.dp, Color(0xFF0D0F10), CircleShape)
                     .border(2.dp, Line2, CircleShape),
             ) {
-                OpenDashMap(
+                val googleNav by googleEngine.state.collectAsState()
+                PhoneMap(
                     riderLat = ui.riderLat,
                     riderLng = ui.riderLng,
                     dest = ui.destLatLng,
-                    routePoints = ui.routePoints,
+                    routePoints = if (ui.googleActive) googleNav.route else ui.routePoints,
                     hasLocationPermission = hasEssentialPermissions(),
+                    navMode = streaming && ui.headingUp && (ui.destLatLng != null || ui.speedKmh > 5f),
+                    riderBearing = ui.riderBearing,
+                    navZoom = ui.mapZoom,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
 
         Spacer(Modifier.height(14.dp))
+
+        // Which map is on the dash, and why it is not Google's when it should be.
+        if (ui.googleActive) {
+            Text("Google Maps is on the dash", color = Gold, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+        } else ui.engineNote?.let { note ->
+            Text(note, color = Warn, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+        }
 
         // Next-turn banner (real turn-by-turn from the routing engine)
         ui.maneuver?.let { mv ->

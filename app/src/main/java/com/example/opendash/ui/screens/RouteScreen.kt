@@ -74,7 +74,7 @@ fun RouteScreen(
                 .background(MapBase),
         ) {
             // Real Google Maps preview — destination pin + route line.
-            OpenDashMap(
+            PhoneMap(
                 riderLat = null,
                 riderLng = null,
                 dest = dest?.let { d -> if (d.lat != null && d.lng != null) d.lat to d.lng else null },

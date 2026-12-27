@@ -81,6 +81,8 @@ data class DashUiState(
     /** True while Google's Navigation SDK is guiding and drawing the dash map. */
     val googleActive: Boolean = false,
     val engineNote: String? = null,
+    /** Riding speed from GPS, updated while streaming to the dash. */
+    val speedKmh: Float = 0f,
     val voiceHeard: String? = null,
     val voiceListening: Boolean = false,
 )
@@ -198,6 +200,9 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         private const val BTN_DOWN = 0x07
         private const val BTN_RIGHT = 0x09
         private const val BTN_LEFT = 0x0A
+        private const val MANUAL_ZOOM_HOLD_MS = 30_000L
+        private const val GOOGLE_RETRY_MS = 20_000L
+        private const val MAX_GOOGLE_RETRIES = 15
         private const val MENU_IDLE_MS = 12_000L
         private const val WEATHER_EVERY_MS = 20 * 60_000L
     }
@@ -676,6 +681,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         )
         destLat = lat
         destLng = lng
+        googleRetryJob?.cancel(); googleRetries = 0
         route = null
         progressM = 0.0
         smoothEtaSec = 0.0; etaArrivalMs = 0L   // fresh ETA for the new route
@@ -684,37 +690,75 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         if (lat != null && lng != null) {
             val loc = location.lastKnown()
             tiles.prefetch(lat, lng, loc?.latitude, loc?.longitude)
-            if (wantsGoogle()) startGoogle(name, lat, lng) else {
-                stopGoogle()
-                fetchRoute(lat, lng)
-            }
+            if (wantsGoogle()) startGoogle(name, lat, lng) else stopGoogle()
+            // Always have the offline route too: it guides until Google is ready, and if Google fails.
+            fetchRoute(lat, lng)
         }
     }
 
     // ── Google Maps engine ──────────────────────────────────────────────────
 
-    private fun wantsGoogle(): Boolean =
-        googleConfig.engine == com.example.opendash.google.MapEngine.GOOGLE &&
-            google.isConfigured && google.termsAccepted
+    private var googleRetryJob: Job? = null
+    private var googleRetries = 0
+
+    /** Google unless the rider chose the offline map. Says why when Google is not ready. */
+    private fun wantsGoogle(): Boolean {
+        if (googleConfig.engine != com.example.opendash.google.MapEngine.GOOGLE) {
+            _ui.update { it.copy(engineNote = null) }
+            return false
+        }
+        val missing = when {
+            !google.isConfigured -> "Google map is off: add your API key in Settings"
+            !google.termsAccepted -> "Google map is off: accept Google's terms in Settings"
+            else -> null
+        }
+        _ui.update { it.copy(engineNote = missing) }
+        return missing == null
+    }
 
     /** Start Google guidance; on any failure fall back to the offline engine's route. */
     private fun startGoogle(name: String, lat: Double, lng: Double) {
         viewModelScope.launch(Dispatchers.Main) {
-            googleActive = true
-            _ui.update { it.copy(googleActive = true, engineNote = null) }
             google.setHeadingUp(headingUp)
             google.start(
                 name, lat, lng,
                 voice = voice.mode.value == com.example.opendash.dash.nav.VoiceMode.FULL,
-            ) { reason ->
-                googleActive = false
-                _ui.update { it.copy(googleActive = false, engineNote = "$reason. Using the offline map.") }
-                if (destLat == lat && destLng == lng) fetchRoute(lat, lng)
-            }
+                onGuiding = {
+                    googleRetries = 0
+                    googleActive = true
+                    _ui.update { it.copy(googleActive = true, engineNote = null) }
+                },
+                onFailed = { reason, canRetry ->
+                    googleActive = false
+                    val again = canRetry && googleRetries < MAX_GOOGLE_RETRIES
+                    _ui.update {
+                        it.copy(
+                            googleActive = false,
+                            engineNote = "$reason. Using the offline map" +
+                                if (again) ", trying Google again soon." else ".",
+                        )
+                    }
+                    if (destLat == lat && destLng == lng) {
+                        if (route == null) fetchRoute(lat, lng)
+                        if (again) retryGoogle(name, lat, lng)
+                    }
+                },
+            )
+        }
+    }
+
+    /** Signal or GPS was missing: try Google again while the offline map carries on. */
+    private fun retryGoogle(name: String, lat: Double, lng: Double) {
+        googleRetries++
+        googleRetryJob?.cancel()
+        googleRetryJob = viewModelScope.launch {
+            delay(GOOGLE_RETRY_MS)
+            if (destLat == lat && destLng == lng && !googleActive && wantsGoogle()) startGoogle(name, lat, lng)
         }
     }
 
     private fun stopGoogle() {
+        googleRetryJob?.cancel(); googleRetryJob = null
         if (!googleActive && !google.isActive) return
         googleActive = false
         _ui.update { it.copy(googleActive = false) }
@@ -779,11 +823,34 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Map controls ────────────────────────────────────────────────────────
 
+    private var manualZoomAt = 0L
+    private var speedZoomLevel: Int? = null
+
+    /** Follow the riding speed with the zoom, unless the rider zoomed by hand just now. */
+    private fun applySpeedZoom(kmh: Float?, nextTurnM: Double?) {
+        if (kmh == null || System.currentTimeMillis() - manualZoomAt < MANUAL_ZOOM_HOLD_MS) return
+        if (!googleConfig.speedZoom) {
+            if (speedZoomLevel != null) {
+                speedZoomLevel = null
+                if (googleActive) viewModelScope.launch(Dispatchers.Main) { google.setFollowZoom(null) }
+            }
+            return
+        }
+        val level = com.example.opendash.google.SpeedZoom.level(kmh, speedZoomLevel)
+        speedZoomLevel = level
+        // Close in for the next junction, except at highway speed.
+        val shown = if (nextTurnM != null && nextTurnM < 200 && kmh < 60f) maxOf(level, 17) else level
+        if (shown != zoom) { zoom = shown; _ui.update { it.copy(mapZoom = shown) } }
+        if (googleActive) viewModelScope.launch(Dispatchers.Main) { google.setFollowZoom(shown.toFloat()) }
+    }
+
     fun zoomIn()  {
+        manualZoomAt = System.currentTimeMillis()
         zoom = (zoom + 1).coerceAtMost(19); _ui.value = _ui.value.copy(mapZoom = zoom)
         if (googleActive) viewModelScope.launch(Dispatchers.Main) { google.zoomIn() }
     }
     fun zoomOut() {
+        manualZoomAt = System.currentTimeMillis()
         zoom = (zoom - 1).coerceAtLeast(11); _ui.value = _ui.value.copy(mapZoom = zoom)
         if (googleActive) viewModelScope.launch(Dispatchers.Main) { google.zoomOut() }
     }
@@ -906,6 +973,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         matchedLat = loc?.latitude
         matchedLng = loc?.longitude
 
+        var nextTurnM: Double? = null
         var remainingM: Double? = null
         var etaSec: Double? = null
         // Keep the last heading on GPS dropout (tunnels) — don't snap the map to north.
@@ -915,6 +983,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         if (r != null && loc != null) {
             val ns = trackProgress(r, GeoPoint(loc.latitude, loc.longitude))
             remainingM = ns.remainingM
+            nextTurnM = ns.nextTurnM
             val headingKnown = loc.hasBearing() && loc.speed >= 1.5f
             val headingOff = headingKnown && angleDelta(loc.bearing, ns.heading) > 50f
             offRoute = when {
@@ -963,6 +1032,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
                 etaArrivalMs = System.currentTimeMillis() + secs * 1000L
             }
             val stepM = gNav.distanceToCurrentStepMeters
+            nextTurnM = stepM?.toDouble()
             if (toDest != null && stepM != null && secs != null) {
                 val (pv, pu) = toDashDistance(stepM.toDouble())
                 val (tv, tu) = toDashDistance(toDest.toDouble())
@@ -990,6 +1060,8 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
             else -> GpsStatus.GOOD
         }
 
+        applySpeedZoom(loc?.let { it.speed * 3.6f }, nextTurnM)
+
         // Publish nav figures to the phone UI.
         _ui.value = _ui.value.copy(
             hasGps = loc != null,
@@ -1000,6 +1072,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
             remainingKm = remainingM?.let { it / 1000.0 },
             etaMinutes = etaSec?.let { (it / 60.0).toInt() },
             maneuver = null,
+            speedKmh = (loc?.speed ?: 0f) * 3.6f,
             offRoute = offRoute,
         )
 
@@ -1176,10 +1249,9 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
             route = if (googleActive) google.state.value.route else (route?.geometry ?: emptyList()),
             maneuverText = null, // turn-by-turn maneuver banner removed
             remainingText = remainingM?.let { fmtDist(it) },
-            // Top-down (heading-up) nav view. The 3D perspective tilt is DISABLED: warping
-            // flat raster tiles via setPolyToPoly stretches the baked-in map labels and
-            // skews the angle (you can't get true Google-Maps 3D without vector tiles).
-            tilt3d = false,
+            // Leaning view while heading-up, as in Google Maps. These are flat picture
+            // tiles, so their labels lean too; north-up stays flat.
+            tilt3d = true,
             etaPrimary = etaPrimary,
             etaSecondary = etaSecondary,
             gpsWeak = gpsStatus == GpsStatus.WEAK,

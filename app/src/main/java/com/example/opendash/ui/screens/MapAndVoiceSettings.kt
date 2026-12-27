@@ -67,6 +67,8 @@ fun MapAndVoiceSettings(dashViewModel: DashViewModel) {
     var keySaved by remember { mutableStateOf(config.hasKey) }
     // Don't touch the Google SDK until there is a key for it to start with.
     var terms by remember { mutableStateOf(config.hasKey && google.termsAccepted) }
+    var mapType by remember { mutableStateOf(config.mapType) }
+    var speedZoom by remember { mutableStateOf(config.speedZoom) }
     var night by remember { mutableStateOf(config.nightMap) }
     val label = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -114,7 +116,11 @@ fun MapAndVoiceSettings(dashViewModel: DashViewModel) {
             OutlinedButton(
                 enabled = keySaved,
                 onClick = {
-                    ctx.findActivity()?.let { activity -> google.showTerms(activity) { terms = it } }
+                    ctx.findActivity()?.let { activity -> google.showTerms(activity) { accepted ->
+                        terms = accepted
+                        // Bring a trip that is already planned over to Google.
+                        if (accepted) dashViewModel.setMapEngine(config.engine)
+                    } }
                 },
             ) { Text(if (terms) "Terms accepted" else "Accept Google terms") }
         }
@@ -127,6 +133,22 @@ fun MapAndVoiceSettings(dashViewModel: DashViewModel) {
             },
             color = label, fontSize = 12.sp,
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Map type", Modifier.weight(1f), fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.example.opendash.google.DashMapType.entries.forEach { t ->
+                    FilterChip(
+                        selected = mapType == t,
+                        onClick = { mapType = t; config.mapType = t; google.applyMapType() },
+                        label = { Text(if (t == com.example.opendash.google.DashMapType.NORMAL) "Normal" else "Satellite") },
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Zoom with speed (closer when slow, wider when fast)", Modifier.weight(1f), fontSize = 14.sp)
+            Switch(checked = speedZoom, onCheckedChange = { speedZoom = it; config.speedZoom = it })
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Night colours on the dash map", Modifier.weight(1f), fontSize = 14.sp)
             Switch(checked = night, onCheckedChange = {
