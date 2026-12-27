@@ -1,9 +1,14 @@
-name: Build debug APKs
+name: Build full debug APK
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+# A newer push replaces a build that is still running.
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -48,17 +53,12 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      # One flavour at a time with a larger heap: packaging both together in the
-      # project's default 2 GB can stall.
+      # Larger heap: packaging in the project's default 2 GB can stall.
       - name: Build full
         timeout-minutes: 15
         run: |
           chmod +x gradlew
           ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleFullDebug
-
-      - name: Build lite
-        timeout-minutes: 15
-        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleLiteDebug
 
       - name: List APKs and signing fingerprint
         run: |
@@ -71,11 +71,4 @@ jobs:
         with:
           name: aditya-dash-full-arm64
           path: app/build/outputs/apk/full/debug/*arm64-v8a*.apk
-          if-no-files-found: error
-
-      - name: Upload lite APK (arm64)
-        uses: actions/upload-artifact@v4
-        with:
-          name: aditya-dash-lite-arm64
-          path: app/build/outputs/apk/lite/debug/*arm64-v8a*.apk
           if-no-files-found: error
