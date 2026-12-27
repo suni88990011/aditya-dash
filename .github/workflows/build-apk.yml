@@ -48,10 +48,17 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build full and lite
+      # One flavour at a time with a larger heap: packaging both together in the
+      # project's default 2 GB can stall.
+      - name: Build full
+        timeout-minutes: 15
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleFullDebug :app:assembleLiteDebug
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleFullDebug
+
+      - name: Build lite
+        timeout-minutes: 15
+        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleLiteDebug
 
       - name: List APKs and signing fingerprint
         run: |
