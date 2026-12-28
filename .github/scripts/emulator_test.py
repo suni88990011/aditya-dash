@@ -157,9 +157,11 @@ print("--- Google terms in the smaller app"); open_app(); tap("more", tries=3); 
 for _ in range(14):
     if any("accept google terms" in x.lower() for x in texts()): break
     sh("input swipe 540 1500 540 700 400"); time.sleep(1)
-tap("accept google terms", tries=2); time.sleep(8); shot("3-terms"); print(texts()[:12])
-check("terms dialog opens", sees("Got it", "Accept", "Agree", "Terms", wait=10))
-tap("got it", "accept", "agree", "ok", tries=2); time.sleep(4); print(texts()[:30])
+tap("accept google terms", tries=2)
+check("Google's own terms dialog opens", sees("Welcome to Google Maps navigation", "How navigation data is used", wait=60))
+shot("3-terms"); print([n["text"][:40] for n in nodes() if n["clickable"] == "true" and n["text"]])
+tap("got it", "i agree", "accept", "ok", tries=3)
+check("terms stay accepted", sees("Google Maps is ready", "Terms accepted", wait=20))
 
 print("--- first trip, so that Android has a GPS position"); open_app(DEST); start_trip()
 for _ in range(5):
@@ -168,6 +170,7 @@ print("--- plan a trip online"); open_app(DEST)
 shot("4-route-online"); print(texts()[:25])
 check("online: road distance", sees(" km", wait=40) and not any("direct" in x for x in texts()))
 start_trip(); sh("input keyevent 4") if any("searching" in x.lower() for x in texts()) else None
+print("Google's answer to the dummy key:", [x for x in texts() if "google" in x.lower()][:4])
 shot("4-dash-online"); print(texts()[:25])
 time.sleep(10)
 print("saved routes:", sh(f"ls -l {D}/files/routes").strip())
