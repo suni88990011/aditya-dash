@@ -36,7 +36,7 @@ class TileProvider(context: Context, private val scope: CoroutineScope) {
         // an identifying User-Agent, on-disk caching, and only modest prefetching
         // along the planned route. Format args: (z, x, y).
         private const val URL_TEMPLATE = "https://tile.openstreetmap.org/%d/%d/%d.png"
-        private const val USER_AGENT = "AdityaDash/1.0 (personal motorcycle dash app; Android)"
+        private const val USER_AGENT = "GTFDash/1.7 (personal motorcycle dash app; Android)"
         private const val MAX_PREFETCH_TILES = 250
         private const val MIN_FETCH_GAP_MS = 60L // be gentle on OSM + the radio
     }

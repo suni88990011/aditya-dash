@@ -4,23 +4,11 @@ import java.io.FileInputStream
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    // Firebase is OPTIONAL / bring-your-own-project: the Google Services plugin is only
-    // applied when a google-services.json is present. Without it the app builds and runs
-    // fully local (no sync) — a rider who doesn't want multi-device sync just omits the
-    // file. To enable sync, drop your own Firebase project's google-services.json in app/.
-    alias(libs.plugins.google.services) apply false
-}
-
-if (project.file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
 }
 
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
-val googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").orNull
-    ?: localProperties.getProperty("GOOGLE_WEB_CLIENT_ID").orEmpty()
-
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 
@@ -40,14 +28,9 @@ android {
         applicationId = "com.aditya.dash"
         minSdk = 24
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.6.0"
-
-        buildConfigField(
-            "String",
-            "GOOGLE_WEB_CLIENT_ID",
-            "\"${googleWebClientId.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
-        )
+        // GitHub numbers its builds, so each published one is newer than the last.
+        versionCode = providers.gradleProperty("GTF_VERSION_CODE").orNull?.toInt() ?: 22
+        versionName = "1.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -91,9 +74,6 @@ android {
     }
 
     buildTypes {
-        debug {
-                        resValue("string", "app_name", "Aditya Dash")
-        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -119,8 +99,15 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
-        resValues = true
     }
+
+    // The Google libraries carry about 80 languages; keep the ones this app's riders use.
+    androidResources { localeFilters += listOf("en", "hi", "mr") }
+
+    // Store the map libraries compressed, for a smaller download.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
+    lint { checkReleaseBuilds = false }
 
     // GitHub releases can publish the matching ABI APK (arm64 for most current phones)
     // instead of forcing every device to download all four MapLibre native libraries.
@@ -148,14 +135,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services)
     implementation(libs.androidx.security.crypto)
-    implementation(libs.google.identity.googleid)
-    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.maplibre)
     // Google Maps on the dash (rider supplies their own API key in Settings).
     implementation(libs.google.navigation)

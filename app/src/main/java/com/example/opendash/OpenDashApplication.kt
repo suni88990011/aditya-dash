@@ -13,6 +13,8 @@ class OpenDashApplication : Application() {
         super.onCreate()
         com.example.opendash.util.CrashLog.install(this)
         VehicleStore.init(this)
+        com.example.opendash.util.NetState.init(this)
+        com.example.opendash.dash.nav.RouteStore.init(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && MediaInfoProvider.isAccessGranted(this)) {
             runCatching {
                 NotificationListenerService.requestRebind(

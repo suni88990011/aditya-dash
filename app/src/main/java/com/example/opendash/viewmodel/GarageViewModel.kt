@@ -8,7 +8,7 @@ import com.example.opendash.data.FuelFillup
 import com.example.opendash.data.Himalayan450MaintenanceSchedule
 import com.example.opendash.data.MaintenanceItem
 import com.example.opendash.data.OfficialMaintenanceSchedule
-import com.example.opendash.data.SyncRepository
+import com.example.opendash.data.GarageRepository
 import com.example.opendash.data.VehicleStore
 import java.io.File
 import java.text.SimpleDateFormat
@@ -47,7 +47,7 @@ data class GarageUi(
 )
 
 class GarageViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = SyncRepository.get(app)
+    private val repo = GarageRepository.get(app)
     private val _ui = MutableStateFlow(GarageUi())
     val ui = _ui.asStateFlow()
 

@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import com.example.opendash.google.GoogleNavConfig
 import com.example.opendash.google.GoogleNavEngine
 import com.example.opendash.google.MapEngine
 import com.example.opendash.util.DebugLog
+import com.example.opendash.util.NetState
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
@@ -63,7 +65,12 @@ fun PhoneMap(
 ) {
     val context = LocalContext.current
     val config = remember { GoogleNavConfig.get(context) }
-    val wantGoogle = config.engine == MapEngine.GOOGLE && config.hasKey
+    // Opened without internet, Google would stay blank: use the offline map until it returns.
+    // Once Google's map is open, a later drop is left to Google.
+    val online by NetState.online.collectAsState()
+    var hadInternet by remember { mutableStateOf(online) }
+    LaunchedEffect(online) { if (online) hadInternet = true }
+    val wantGoogle = config.engine == MapEngine.GOOGLE && config.hasKey && hadInternet
     // Why Google's map is not on screen, shown over the map instead of failing silently.
     var problem by remember(wantGoogle) { mutableStateOf<String?>(null) }
     val mapView = remember(wantGoogle) {

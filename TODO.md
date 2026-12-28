@@ -1,7 +1,9 @@
-# OpenDash — TODO
+# GTF Dash — TODO
+
+> Older notes from the original project. Firebase sync and sign-in were removed in 1.7.0.
 
 Full backlog after a complete code read (2026-06-12). Priority order is fixed:
-**Navigation → Power efficiency → Maps↔OpenDash↔Dash integration → correctness →
+**Navigation → Power efficiency → Maps↔GTF Dash↔Dash integration → correctness →
 persistence/sync → secondary features → Garage (last).** Garage is intentionally
 the lowest priority.
 
@@ -81,7 +83,7 @@ Google-Maps-styled map streamed to the dash.
 - [ ] Optional: give the streamed dash a night style (dark map) as a P4 setting —
   light is the Google-Maps default; dark is friendlier at night / on OLED.
 
-## P1 — GOOGLE MAPS ↔ OpenDash ↔ DASH — IMPLEMENTED, needs on-device validation
+## P1 — GOOGLE MAPS ↔ GTF Dash ↔ DASH — IMPLEMENTED, needs on-device validation
 
 - [x] **Destination → routing → dash.** `setDestination` fetches the OSRM route,
   prefetches tiles along the polyline, and feeds NavEngine + the dash nav-info loop.

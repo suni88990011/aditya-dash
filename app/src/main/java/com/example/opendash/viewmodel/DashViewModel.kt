@@ -34,10 +34,13 @@ import com.example.opendash.media.CallInfoProvider
 import com.example.opendash.media.IncomingCall
 import com.example.opendash.media.MediaInfoProvider
 import com.example.opendash.util.DebugLog
+import com.example.opendash.util.NetState
 import com.example.opendash.voice.VoiceCommand
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
 enum class ConnStage { OFFLINE, WIFI, AUTH, STREAMING, ERROR }
@@ -81,6 +84,9 @@ data class DashUiState(
     /** True while Google's Navigation SDK is guiding and drawing the dash map. */
     val googleActive: Boolean = false,
     val engineNote: String? = null,
+    val noInternet: Boolean = false,
+    /** The route on screen was saved on an earlier trip, not fetched for this one. */
+    val savedRoute: Boolean = false,
     /** Riding speed from GPS, updated while streaming to the dash. */
     val speedKmh: Float = 0f,
     val voiceHeard: String? = null,
@@ -95,7 +101,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
     private val wifiManager = DashWifiManager(app, viewModelScope)
     private val dashConfig  = com.example.opendash.dash.DashConfig.get(app)
     private val voice        = com.example.opendash.dash.nav.VoiceManager.get(app)
-    private val repo         = com.example.opendash.data.SyncRepository.get(app)
+    private val repo         = com.example.opendash.data.GarageRepository.get(app)
     private val recorder     = com.example.opendash.data.RideRecorder()
     private val wallpaperStore = DashWallpaperStore(app)
     private val idleRenderer = DashIdleRenderer()
@@ -259,6 +265,13 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
                         refreshStage()
                     }
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            NetState.online.collect { online ->
+                _ui.update { it.copy(noInternet = !online) }
+                if (online) onInternetBack()
             }
         }
 
@@ -677,8 +690,9 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         _ui.value = _ui.value.copy(
             destinationName = name, hasRoute = false,
             destLatLng = if (lat != null && lng != null) lat to lng else null,
-            routePoints = emptyList(),
+            routePoints = emptyList(), savedRoute = false,
         )
+        routeJob?.cancel()
         destLat = lat
         destLng = lng
         googleRetryJob?.cancel(); googleRetries = 0
@@ -716,6 +730,16 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         return missing == null
     }
 
+    /** Internet returned during a trip Google is not guiding: go to Google's route now. */
+    private fun onInternetBack() {
+        val name = _ui.value.destinationName ?: return
+        val lat = destLat ?: return
+        val lng = destLng ?: return
+        if (googleActive || !wantsGoogle()) return
+        googleRetryJob?.cancel(); googleRetries = 0
+        startGoogle(name, lat, lng)
+    }
+
     /** Start Google guidance; on any failure fall back to the offline engine's route. */
     private fun startGoogle(name: String, lat: Double, lng: Double) {
         viewModelScope.launch(Dispatchers.Main) {
@@ -730,7 +754,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onFailed = { reason, canRetry ->
                     googleActive = false
-                    val again = canRetry && googleRetries < MAX_GOOGLE_RETRIES
+                    val again = canRetry && (googleRetries < MAX_GOOGLE_RETRIES || !NetState.online.value)
                     _ui.update {
                         it.copy(
                             googleActive = false,
@@ -739,7 +763,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                     if (destLat == lat && destLng == lng) {
-                        if (route == null) fetchRoute(lat, lng)
+                        if (route == null && routeJob?.isActive != true) fetchRoute(lat, lng)
                         if (again) retryGoogle(name, lat, lng)
                     }
                 },
@@ -749,7 +773,8 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Signal or GPS was missing: try Google again while the offline map carries on. */
     private fun retryGoogle(name: String, lat: Double, lng: Double) {
-        googleRetries++
+        // Time spent without internet must not use up the tries.
+        if (NetState.online.value) googleRetries++
         googleRetryJob?.cancel()
         googleRetryJob = viewModelScope.launch {
             delay(GOOGLE_RETRY_MS)
@@ -777,6 +802,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Drop the destination/route → free roam. The map keeps streaming and follows the rider. */
     fun exitNavigation() {
+        routeJob?.cancel()
         destLat = null
         destLng = null
         route = null
@@ -792,6 +818,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
             hasRoute = false,
             destLatLng = null,
             routePoints = emptyList(),
+            savedRoute = false,
             remainingKm = null,
             etaMinutes = null,
             maneuver = null,
@@ -801,24 +828,47 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         session.updateRouteCard("OpenDash")   // dash card → name + 0.0 km, nav off
     }
 
-    /** Compute the road route now (while internet is reachable) and cache it. */
+    private var routeJob: Job? = null
+
+    /**
+     * Get the road route, waiting for a first GPS fix and for internet if need be. Until it
+     * arrives, use the route saved on an earlier trip to the same place, if there is one.
+     */
     private fun fetchRoute(destLatV: Double, destLngV: Double) {
-        val loc = location.lastKnown()
-        if (loc == null) {
-            DebugLog.w("DashViewModel") { "fetchRoute: no origin location yet" }
-            return
-        }
-        viewModelScope.launch {
-            val r = Router.route(GeoPoint(loc.latitude, loc.longitude), GeoPoint(destLatV, destLngV))
-            if (r != null) {
-                route = r
-                tiles.prefetchRoute(r.geometry)
-                _ui.value = _ui.value.copy(hasRoute = true, routePoints = r.geometry)
-                DebugLog.i("DashViewModel") { "Route ready: ${r.geometry.size} pts, ${r.totalMeters.toInt()} m" }
-            } else {
+        routeJob?.cancel()
+        routeJob = viewModelScope.launch {
+            val to = GeoPoint(destLatV, destLngV)
+            var wait = 15_000L
+            while (true) {
+                val here = location.lastKnown() ?: location.location.filterNotNull().first()
+                val from = GeoPoint(here.latitude, here.longitude)
+                if (route == null && !NetState.online.value) {
+                    Router.saved(from, to)?.let { useRoute(it, saved = true) }
+                }
+                val fresh = Router.route(from, to)
+                if (fresh != null) {
+                    useRoute(fresh, saved = false)
+                    tiles.prefetchRoute(fresh.geometry)
+                    DebugLog.i("DashViewModel") { "Route ready: ${fresh.geometry.size} pts, ${fresh.totalMeters.toInt()} m" }
+                    return@launch
+                }
                 DebugLog.w("DashViewModel") { "Router returned null" }
+                if (route == null) Router.saved(from, to)?.let { useRoute(it, saved = true) }
+                // Try again as soon as internet comes back, or after a while in any case.
+                withTimeoutOrNull(wait) {
+                    NetState.online.first { !it }
+                    NetState.online.first { it }
+                }
+                wait = (wait * 2).coerceAtMost(120_000L)
             }
         }
+    }
+
+    private fun useRoute(r: Route, saved: Boolean) {
+        route = r
+        progressM = 0.0
+        offRouteSince = 0L
+        _ui.update { it.copy(hasRoute = true, routePoints = r.geometry, savedRoute = saved) }
     }
 
     // ── Map controls ────────────────────────────────────────────────────────
@@ -1063,18 +1113,19 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         applySpeedZoom(loc?.let { it.speed * 3.6f }, nextTurnM)
 
         // Publish nav figures to the phone UI.
-        _ui.value = _ui.value.copy(
+        // Atomic: the internet and route state are written from the main thread meanwhile.
+        _ui.update { it.copy(
             hasGps = loc != null,
             gpsStatus = gpsStatus,
             riderLat = matchedLat,
             riderLng = matchedLng,
             riderBearing = heading,
-            remainingKm = remainingM?.let { it / 1000.0 },
-            etaMinutes = etaSec?.let { (it / 60.0).toInt() },
+            remainingKm = remainingM?.let { m -> m / 1000.0 },
+            etaMinutes = etaSec?.let { s -> (s / 60.0).toInt() },
             maneuver = null,
             speedKmh = (loc?.speed ?: 0f) * 3.6f,
             offRoute = offRoute,
-        )
+        ) }
 
         updateThermal()
 
@@ -1147,6 +1198,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
             // for buttery motion. Safe from standstill jitter because the camera is fed the
             // SMOOTHED position (which settles and stops), not raw GPS.
             append("%.6f".format(centerLat)); append("%.6f".format(centerLng))
+            append(NetState.online.value)
             append(zoom); append(panX.toInt()); append(panY.toInt())
             append(if (headingUp) (camHeading * 10).toInt() else 0)
             append(remainingM?.let { (it / 100).toInt() } ?: -1) // 100 m resolution to avoid jitter
@@ -1185,7 +1237,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
                 progressM = 0.0
                 offRouteSince = 0L
                 tiles.prefetchRoute(r.geometry)
-                _ui.value = _ui.value.copy(hasRoute = true, routePoints = r.geometry)
+                _ui.update { it.copy(hasRoute = true, routePoints = r.geometry, savedRoute = false) }
                 DebugLog.i("DashViewModel") { "Reroute ok: ${r.geometry.size} pts, ${r.totalMeters.toInt()} m" }
             } else {
                 DebugLog.w("DashViewModel") { "Reroute failed (no internet?)" }
@@ -1232,6 +1284,7 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
         val etaSecondary = if (etaPrimary != null && !arriving)
             java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(etaArrivalMs))
         else null
+        val direct = !googleActive && route == null && remainingM != null
         val frame = MapRenderer.Frame(
             centerLat = centerLat,
             centerLng = centerLng,
@@ -1252,10 +1305,12 @@ class DashViewModel(app: Application) : AndroidViewModel(app) {
             // Leaning view while heading-up, as in Google Maps. These are flat picture
             // tiles, so their labels lean too; north-up stays flat.
             tilt3d = true,
-            etaPrimary = etaPrimary,
-            etaSecondary = etaSecondary,
+            etaPrimary = if (direct) fmtDist(remainingM!!) else etaPrimary,
+            etaSecondary = if (direct) "straight line" else etaSecondary,
             gpsWeak = gpsStatus == GpsStatus.WEAK,
             gpsLost = gpsStatus == GpsStatus.LOST,
+            noInternet = !googleActive && !NetState.online.value,
+            direct = direct,
         )
         val canvas = Canvas(bmp)
         mapRenderer.draw(canvas, frame)

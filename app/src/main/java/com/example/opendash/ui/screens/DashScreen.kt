@@ -302,6 +302,16 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
         if (ui.googleActive) {
             Text("Google Maps is on the dash", color = Gold, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
+        } else if (ui.noInternet && ui.destLatLng != null) {
+            Text(
+                "No internet. " + when {
+                    ui.savedRoute -> "Offline map with the saved route."
+                    ui.hasRoute -> "Offline map."
+                    else -> "Offline map with direction and distance only."
+                } + " Google Maps returns by itself when internet is back.",
+                color = Warn, fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(10.dp))
         } else ui.engineNote?.let { note ->
             Text(note, color = Warn, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))

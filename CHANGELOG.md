@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0
+
+- The app is called GTF Dash everywhere, including under its icon.
+- Check for update in Settings: only when tapped, from this repository's releases.
+- Starting a trip without internet: offline map, "No internet", and the saved route or direction and distance.
+- Switches to Google's route by itself when internet returns.
+- Removed Firebase, sign-in and the start screen. All data stays on the phone.
+- Much smaller download: unused code removed, map libraries compressed, languages limited to English, Hindi and Marathi.
+
 ## 1.3
 
 - Material 3 Expressive UI refresh across the app.

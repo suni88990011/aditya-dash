@@ -37,6 +37,7 @@ fun RouteScreen(
 ) {
     val routeState by routeViewModel.state.collectAsState()
     val dest       = routeState.destination
+    val online by com.example.opendash.util.NetState.online.collectAsState()
     val destName   = dest?.name?.ifBlank { "Shared location" } ?: "No destination yet"
     val destSub    = when {
         dest?.lat != null && dest.lng != null ->
@@ -105,6 +106,7 @@ fun RouteScreen(
                 OpenDashChip(
                     when {
                         routeState.isResolving -> "Resolving link…"
+                        !online -> if (routeState.route != null) "No internet · saved route" else "No internet"
                         dest == null -> "Search below or share from Google Maps"
                         else -> "Route preview"
                     },

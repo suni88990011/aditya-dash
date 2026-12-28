@@ -15,7 +15,7 @@ import java.net.URL
 object Router {
     private const val TAG = "Router"
     private const val BASE = "https://router.project-osrm.org/route/v1/driving"
-    private const val UA = "OpenDash/1.1 (personal motorcycle nav; single user)"
+    private const val UA = "GTFDash/1.7 (personal motorcycle nav)"
 
     suspend fun route(from: GeoPoint, to: GeoPoint): Route? = withContext(Dispatchers.IO) {
         val url = "$BASE/${from.lng},${from.lat};${to.lng},${to.lat}" +
@@ -28,11 +28,17 @@ object Router {
             }
             val body = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
             conn.disconnect()
-            parse(body)
+            parse(body)?.also { RouteStore.save(to, body) }
         } catch (e: Exception) {
             DebugLog.w(TAG) { "route() failed: ${e.message}" }
             null
         }
+    }
+
+    /** The last route fetched to this place, if the rider is near enough to follow it. */
+    suspend fun saved(from: GeoPoint, to: GeoPoint): Route? = withContext(Dispatchers.IO) {
+        val json = RouteStore.load(to) ?: return@withContext null
+        runCatching { parse(json) }.getOrNull()?.takeIf { RouteStore.isUsable(from, it.geometry) }
     }
 
     private fun parse(json: String): Route? {

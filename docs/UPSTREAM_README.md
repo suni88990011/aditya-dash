@@ -1,3 +1,6 @@
+> This is the original OpenDash README, kept for credit and reference. GTF Dash differs:
+> see the main README. It has no Firebase sync or sign-in.
+
 # OpenDash
 
 Open-source, low-power motorcycle navigation and ride management for the Royal Enfield Tripper Dash.

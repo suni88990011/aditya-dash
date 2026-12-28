@@ -79,7 +79,7 @@ object PlaceSearch {
         )
         val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000; readTimeout = 6000
-            setRequestProperty("User-Agent", "AdityaDash/1.0 (personal motorcycle dash app)")
+            setRequestProperty("User-Agent", "GTFDash/1.7 (personal motorcycle dash app)")
         }
         try {
             if (conn.responseCode != 200) return emptyList()

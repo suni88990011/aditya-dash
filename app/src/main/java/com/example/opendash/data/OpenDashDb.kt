@@ -10,9 +10,7 @@ import java.util.UUID
  * On-device SQLite — the source of truth for the Garage (maintenance + fuel), saved
  * destinations, and the odometer. Plain SQLiteOpenHelper (no Room/KSP).
  *
- * Every syncable row carries a stable [sid] (a UUID = its Firestore doc id) so the same
- * record maps 1:1 across devices. [SyncRepository] mirrors these rows to Firestore and
- * applies remote changes back via the upsert / delete-by-sid methods. All calls are
+ * Every row carries a stable [sid] (a UUID), used to update and delete it. All calls are
  * synchronous; callers run them off the main thread.
  */
 class OpenDashDb private constructor(context: Context) :

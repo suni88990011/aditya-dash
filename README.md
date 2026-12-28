@@ -1,13 +1,16 @@
-# Aditya Dash
+# GTF Dash
 
-A personal Android app that puts **Google Maps navigation on the Royal Enfield
+**Made for Royal Enfield riders (unofficial).** Powered by GTF.
+
+An Android app that puts **Google Maps navigation on the Royal Enfield
 Himalayan 450 Tripper Dash with the phone locked**. The stock Royal Enfield app
 stops the map when the phone screen turns off; this one keeps drawing the map
 off-screen, so the phone can sit in a pocket with the display off.
 
 Built on [OpenDash](https://github.com/subtlesayak/open-dash) (Apache-2.0), which
 provides the dash connection, video streaming, media and call cards, ride history
-and garage. See `NOTICE` and `docs/UPSTREAM_README.md`.
+and garage. It was then extended as Aditya Dash by
+[aditykulkarni](https://github.com/aditykulkarni/aditya-dash). See `NOTICE` and `docs/UPSTREAM_README.md`.
 
 Independent hobby project. Not affiliated with Royal Enfield or Google. The dash
 protocol is unofficial and reverse-engineered; it has only been verified by the
@@ -20,6 +23,8 @@ community on dash firmware 11.63.
 | Google Maps on the dash | Google's Navigation SDK draws the map on a hidden 526 x 300 virtual display. Those frames go to the existing H.264 encoder and on to the dash. Routing, traffic, rerouting and spoken directions are Google's. Two-wheeler routing is requested. |
 | Your own API key | Entered in **More > Settings > Google Maps & voice commands**. Stored on the phone only. Never in the source or the APK. |
 | Offline map | Choose **Offline map** in the same place. OpenStreetMap tiles and the route are saved when you plan the trip and keep working without signal. If Google cannot start (no data, bad key), the ride falls back to this automatically. |
+| Starting with no internet | The dash shows **No internet** on the offline map and follows the route saved from an earlier trip to the same place. With no saved route it shows the direction and straight-line distance. When internet returns it switches to Google's route by itself. Map areas never seen before stay blank until then. |
+| App update | **More > Settings > App update > Check for update**. Nothing is checked or downloaded until you tap. The app comes from this repository's Releases page, is checked for the same signing key, and Android asks before installing. |
 | Voice commands | Push the joystick UP (or use **Try a command**), then speak through your earbuds: "navigate to home", "next song", "pause", "volume up", "zoom out", "how far", "mute directions", "stop navigation", "answer", "reject". |
 | Saved places | Name plus `lat,lng` in Settings. "Navigate to home" then works with no signal. |
 | Music controls | Track title on the dash. Pressing the joystick in plays or pauses, LEFT and RIGHT skip tracks; voice for volume. Works through media-button presses even without notification access. |
@@ -39,13 +44,13 @@ community on dash firmware 11.63.
 4. Allow the microphone there for voice commands. Grant notification access for
    music and call cards.
 5. Turn the bike on, put the dash in Digital mode, tap **Connect to dash**.
-6. Share a place from Google Maps to Aditya Dash, review it, send it to the dash,
+6. Share a place from Google Maps to GTF Dash, review it, send it to the dash,
    lock the phone.
 
 ## What has and has not been tested
 
-Compiled and unit-tested (25 tests, including the voice command parser). **Not yet
-run on a phone or a bike.** The parts that need a first ride to confirm:
+Compiled, unit-tested and opened on an Android emulator. The map has been seen working
+on a phone. These still need checking on a ride:
 
 - Google's map keeps drawing on the hidden display once the phone is locked. If it
   stalls, the app notices within 4 seconds and shows the offline map with Google's
@@ -57,12 +62,13 @@ run on a phone or a bike.** The parts that need a first ride to confirm:
 
 ## Installing
 
-Google Play Protect blocks installing an APK from a file when the app can read
-notifications. Two builds exist for that reason:
+Download the APK from the [Releases page](https://github.com/suni88990011/aditya-dash/releases).
+Later versions can be installed from inside the app. Google Play Protect may block an APK
+opened from a file, because the app can read notifications; installing over USB with
+`adb install -r` avoids that.
 
-- **full**: every feature. Install over USB with `adb install`.
-- **lite**: no notification access, so no track name or caller cards on the dash.
-  Installs straight from the phone.
+There is no account and no cloud sync. Rides, fuel, expenses and saved places stay on
+the phone.
 
 If the app ever closes unexpectedly, the More page shows the details next time with
 a Share button.
@@ -71,7 +77,7 @@ a Share button.
 
 ```
 echo "sdk.dir=/path/to/Android/sdk" > local.properties
-./gradlew :app:assembleFullDebug   # or assembleLiteDebug
+./gradlew :app:assembleFullDebug
 ```
 
 Needs JDK 17 or newer and Android SDK platform 36.

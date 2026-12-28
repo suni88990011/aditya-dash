@@ -43,7 +43,7 @@ class RouteViewModel(app: Application) : AndroidViewModel(app) {
     val state = _state.asStateFlow()
 
     private val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    private val repo = com.example.opendash.data.SyncRepository.get(app)
+    private val repo = com.example.opendash.data.GarageRepository.get(app)
 
     private val _saved = MutableStateFlow<List<com.example.opendash.data.SavedLocation>>(emptyList())
     /** Saved destinations the rider can tap to load + navigate again. */
@@ -51,7 +51,6 @@ class RouteViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         reloadSaved()
-        // Reflect saves made locally OR synced in from another device.
         viewModelScope.launch { repo.revision.collect { reloadSaved() } }
     }
 
@@ -194,17 +193,20 @@ class RouteViewModel(app: Application) : AndroidViewModel(app) {
 
         _state.value = _state.value.copy(routing = true)
         viewModelScope.launch {
-            val r = Router.route(
-                GeoPoint(origin.latitude, origin.longitude),
-                GeoPoint(destLat, destLng),
-            )
+            val from = GeoPoint(origin.latitude, origin.longitude)
+            val to = GeoPoint(destLat, destLng)
+            val r = Router.route(from, to) ?: Router.saved(from, to)
             _state.value = if (r != null) _state.value.copy(
                 route = r,
                 routing = false,
                 distanceText = fmtKm(r.totalMeters),
                 durationText = fmtDuration(r.totalSeconds),
                 etaText = fmtEta(r.totalSeconds),
-            ) else _state.value.copy(routing = false)
+            ) else _state.value.copy(
+                // No road route without internet: at least say how far it is in a straight line.
+                routing = false,
+                distanceText = "~" + fmtKm(GeoPoint.distMeters(from, to)) + " direct",
+            )
         }
     }
 

@@ -1,6 +1,6 @@
-    # OpenDash
+# GTF Dash
 
-Personal Android companion app for a **Royal Enfield Himalayan 450** motorcycle.
+Made for Royal Enfield riders (unofficial). Personal Android companion app for a **Royal Enfield Himalayan 450** motorcycle.
 Single user (just me), Android-only, targeting a **Nothing Phone 3**. Not a
 product to sell — may be open-sourced, but built for my own bike only. No user
 personas, no client/enterprise concerns.
@@ -10,7 +10,7 @@ personas, no client/enterprise concerns.
 Low-power **navigation projected onto the Royal Enfield Tripper Dash** (a small
 **round TFT display**) without cooking the phone. The Royal Enfield app overheats
 the phone because it screen-*projects* — it keeps the OLED lit and mirrors Google
-Maps. OpenDash instead **renders the map off-screen and hardware-encodes H.264**, so
+Maps. GTF Dash instead **renders the map off-screen and hardware-encodes H.264**, so
 the phone screen can stay **OFF** during the ride. That single architectural
 difference is the whole point of the project.
 
@@ -27,8 +27,8 @@ difference is the whole point of the project.
 
 ## Core user flow
 
-1. I share a destination from **Google Maps** into OpenDash.
-2. OpenDash previews the route, I tap **Send to Dash**.
+1. I share a destination from **Google Maps** into GTF Dash.
+2. GTF Dash previews the route, I tap **Send to Dash**.
 3. While riding, the dash shows the map; I use the bike's **physical joystick** to
    pan/zoom. The phone screen stays off.
 
@@ -40,10 +40,7 @@ difference is the whole point of the project.
 - **Maps/offline:** offline maps preferred for riding; reuse cached/offline Google
   Maps if feasible, otherwise an OSM stack (MapLibre) as fallback. Decide during
   build — don't over-engineer the map layer up front.
-- **Backend:** **Firebase** for email auth + multi-device sync (so installing on a
-  second device restores my data). Single user, but sync is wanted.
-- **Local persistence:** on-device **SQLite** as the source of truth; Firebase
-  syncs it.
+- **Data:** on-device **SQLite** only. No account and no cloud sync (removed in 1.7.0).
 
 ## Features
 
@@ -88,9 +85,9 @@ is isolated:
 - `@docs/HLD-LLD.md` — full architecture (high- and low-level design).
 - `@docs/design/` — UI prototype and screen specs (from Claude Design).
 
-## This fork (Aditya Dash)
+## This fork (GTF Dash)
 
-Fork of OpenDash for Aditya's bike. Additions live in:
+Fork of OpenDash, by way of Aditya Dash. Additions live in:
 
 - `google/` — Google Navigation SDK engine. `GoogleNavEngine` hosts
   `NavigationViewForAuto` in a `Presentation` on a private `VirtualDisplay` backed by
@@ -100,6 +97,11 @@ Fork of OpenDash for Aditya's bike. Additions live in:
 - `voice/` — push-to-talk commands (`VoiceCommandParser` is pure Kotlin and unit
   tested; `VoiceControl` wraps `SpeechRecognizer` and the Bluetooth headset mic).
 - `ui/screens/MapAndVoiceSettings.kt` — settings for both.
+- `util/AppUpdater.kt` — manual update from GitHub releases tagged `build-<version code>`.
+- `util/NetState.kt`, `dash/nav/RouteStore.kt` — starting a trip without internet.
+
+The package `com.aditya.dash`, the signing key, and the "OpenDash" strings in
+`DashSession` must not change: updates, the Google key and the dash depend on them.
 
 The offline engine is the original OpenDash renderer, now on OpenStreetMap tiles.
 A helmet display is planned later: keep turn data flowing through one place

@@ -54,15 +54,19 @@ jobs:
 
       # Larger heap: packaging in the project's default 2 GB can stall.
       - name: Build full
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           chmod +x gradlew
-          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleFullDebug
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" \
+            -POPENDASH_RELEASE_STORE_FILE=$HOME/.android/debug.keystore -POPENDASH_RELEASE_STORE_PASSWORD=android \
+            -POPENDASH_RELEASE_KEY_ALIAS=androiddebugkey -POPENDASH_RELEASE_KEY_PASSWORD=android \
+            :app:testFullDebugUnitTest :app:assembleFullRelease
 
       - name: Check the APKs carry the key registered with Google Maps
         run: |
           SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
-          for apk in app/build/outputs/apk/full/debug/*.apk; do
+          for apk in app/build/outputs/apk/full/release/*.apk; do
+            ls -l "$apk"
             sha=$("$SIGNER" verify --print-certs "$apk" | grep -i "SHA-1 digest" | head -1 | awk '{print $NF}')
             echo "$(basename "$apk") signed with $sha"
             test "$sha" = "$EXPECTED_SHA1"
@@ -87,7 +91,7 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            adb install -r app/build/outputs/apk/full/debug/app-full-x86_64-debug.apk
+            adb install -r app/build/outputs/apk/full/release/app-full-x86_64-release.apk
             python3 .github/scripts/emulator_test.py
 
       - name: Upload screenshots and log

@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.opendash.data.Ride
-import com.example.opendash.data.SyncRepository
+import com.example.opendash.data.GarageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 
 /** Recorded rides for RidesScreen. Rides are written by [DashViewModel] on disconnect. */
 class RidesViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = SyncRepository.get(app)
+    private val repo = GarageRepository.get(app)
 
     private val _rides = MutableStateFlow<List<Ride>>(emptyList())
     val rides = _rides.asStateFlow()

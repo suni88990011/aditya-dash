@@ -16,5 +16,5 @@ data class SavedLocation(
     val lng: Double,
     val note: String = "",
     val createdMs: Long = System.currentTimeMillis(),
-    val sid: String = "",       // stable cross-device id (Firestore doc id)
+    val sid: String = "",       // stable unique id
 )

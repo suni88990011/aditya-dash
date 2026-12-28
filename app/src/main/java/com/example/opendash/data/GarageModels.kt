@@ -8,7 +8,7 @@ data class FuelFillup(
     val cost: Double,
     val odometerKm: Int,
     val location: String = "",
-    val sid: String = "",       // stable cross-device id (Firestore doc id)
+    val sid: String = "",       // stable unique id
     val vehicleId: String = VehicleStore.DEFAULT_VEHICLE_ID,
 )
 
@@ -41,7 +41,7 @@ data class Ride(
     val startLng: Double = 0.0,
     val endLat: Double = 0.0,
     val endLng: Double = 0.0,
-    val sid: String = "",             // stable cross-device id (Firestore doc id)
+    val sid: String = "",             // stable unique id
 ) {
     val avgSpeedKmh: Double get() = avgSpeedMps * 3.6
     val maxSpeedKmh: Double get() = maxSpeedMps * 3.6
@@ -56,7 +56,7 @@ data class MaintenanceItem(
     val intervalKm: Int,
     val lastDoneOdoKm: Int,
     val lastDoneDateMs: Long,
-    val sid: String = "",       // stable cross-device id (Firestore doc id)
+    val sid: String = "",       // stable unique id
     val vehicleId: String = VehicleStore.DEFAULT_VEHICLE_ID,
 )
 

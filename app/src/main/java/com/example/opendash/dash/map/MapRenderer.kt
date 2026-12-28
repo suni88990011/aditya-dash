@@ -42,6 +42,9 @@ class MapRenderer(private val tiles: TileProvider) {
         val etaSecondary: String? = null,  // smaller line, e.g. "18 km · 13:32"
         val gpsWeak: Boolean = false,
         val gpsLost: Boolean = false,
+        val noInternet: Boolean = false,
+        /** No road route: point straight at the destination and show how far it is. */
+        val direct: Boolean = false,
     )
 
     private val bgColor   = Color.rgb(229, 227, 223) // Google Maps land colour, behind missing tiles
@@ -61,6 +64,11 @@ class MapRenderer(private val tiles: TileProvider) {
     private val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = routeBlue; style = Paint.Style.STROKE
         strokeWidth = 6f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val directPath = Path()
+    private val directPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = routeBlue; style = Paint.Style.STROKE; strokeWidth = 5f
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(14f, 10f), 0f)
     }
     private val dotPaint     = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 22f; isFakeBoldText = true }
@@ -88,6 +96,8 @@ class MapRenderer(private val tiles: TileProvider) {
     private val tiltMatrix = Matrix()
     private val tiltSrc = FloatArray(8)
     private val tiltDst = FloatArray(8)
+
+    private companion object { const val DIRECT_LINE_MAX = 1200f }
 
     fun draw(canvas: Canvas, f: Frame) {
         val w = canvas.width
@@ -153,6 +163,18 @@ class MapRenderer(private val tiles: TileProvider) {
             for (i in 1 until f.route.size) routePath.lineTo(sx(f.route[i].lng), sy(f.route[i].lat))
             canvas.drawPath(routePath, routeCasing)
             canvas.drawPath(routePath, routePaint)
+        }
+
+        // ── Straight line towards the destination when there is no route ──
+        if (f.direct && f.riderLat != null && f.riderLng != null && f.destLat != null && f.destLng != null) {
+            val rx = sx(f.riderLng); val ry = sy(f.riderLat)
+            val dx = sx(f.destLng) - rx; val dy = sy(f.destLat) - ry
+            val len = kotlin.math.hypot(dx, dy)
+            // Cut to the screen: a dashed line to a far town would be millions of pixels long.
+            val k = if (len > DIRECT_LINE_MAX) DIRECT_LINE_MAX / len else 1f
+            directPath.reset()
+            directPath.moveTo(rx, ry); directPath.lineTo(rx + dx * k, ry + dy * k)
+            canvas.drawPath(directPath, directPaint)
         }
 
         // ── Destination pin ──
@@ -226,8 +248,9 @@ class MapRenderer(private val tiles: TileProvider) {
             }
         }
 
-        if (f.gpsLost || f.gpsWeak) {
-            val label = if (f.gpsLost) "GPS lost" else "GPS weak"
+        val gpsLabel = if (f.gpsLost) "GPS lost" else if (f.gpsWeak) "GPS weak" else null
+        val label = listOfNotNull(gpsLabel, if (f.noInternet) "No internet" else null).joinToString(" · ")
+        if (label.isNotEmpty()) {
             gpsPillText.color = if (f.gpsLost) googleRed else Color.rgb(251, 188, 5)
             val font = gpsPillText.fontMetrics
             val textHeight = font.descent - font.ascent

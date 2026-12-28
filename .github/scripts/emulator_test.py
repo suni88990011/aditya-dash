@@ -62,11 +62,49 @@ for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_CALL_LOG", "CA
     sh(f"pm grant {PKG} android.permission.{p}")
 adb("emu", "geo", "fix", "73.1305", "19.2403")
 
+# The release build cannot be opened with run-as; this emulator image allows root instead.
+print(adb("root").stdout.decode().strip()); time.sleep(5); adb("wait-for-device")
 prefs = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>"
          f'<string name="api_key">{key}</string></map>')
-adb("shell", f"run-as {PKG} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/google_nav.xml'",
-    input=prefs.encode())
-print("key saved:", "api_key" in sh(f"run-as {PKG} cat shared_prefs/google_nav.xml"))
+D = f"/data/data/{PKG}"
+owner = sh(f"stat -c %u {D}").strip()
+sh(f"mkdir -p {D}/shared_prefs")
+adb("shell", f"cat > {D}/shared_prefs/google_nav.xml", input=prefs.encode())
+sh(f"chown -R {owner}:{owner} {D}/shared_prefs; chmod 771 {D}/shared_prefs; chmod 660 {D}/shared_prefs/*; restorecon -R {D}")
+print("key saved:", "api_key" in sh(f"cat {D}/shared_prefs/google_nav.xml"))
+
+failures = []
+def check(name, ok):
+    print("PASS" if ok else "FAIL", name)
+    if not ok: failures.append(name)
+
+def sees(*wanted, wait=30):
+    """True once any of the phrases is on screen."""
+    end = time.time() + wait
+    while time.time() < end:
+        clear_dialogs()
+        if any(w.lower() in t.lower() for t in texts() for w in wanted): return True
+        time.sleep(2)
+    print("  on screen:", texts()[:40])
+    return False
+
+def internet(on):
+    word = "enable" if on else "disable"
+    sh(f"svc wifi {word}; svc data {word}"); time.sleep(15)
+
+DEST = "geo:19.2183,72.9781"   # Thane, about 20 km from the emulator's position in Kalyan
+def open_app(uri=None):
+    sh(f"am force-stop {PKG}"); time.sleep(2)
+    extra = f"-a android.intent.action.VIEW -d '{uri}'" if uri else ""
+    sh(f"am start -W {extra} -n {PKG}/com.example.opendash.MainActivity"); time.sleep(12); clear_dialogs()
+
+def start_trip():
+    ok = False
+    for _ in range(4):
+        if tap("start navigation", tries=1): ok = True; break
+        sh("input swipe 540 1900 540 1100 300"); time.sleep(1)
+    time.sleep(6); clear_dialogs()
+    return ok
 
 sh("settings put global hide_error_dialogs 1")
 time.sleep(60)  # let the fresh emulator settle
@@ -76,36 +114,65 @@ sh(f"am start -W -n {PKG}/com.example.opendash.MainActivity")
 time.sleep(20)
 clear_dialogs()
 shot("1-start"); print(texts()[:30])
-tap("skip", "without", "local", "continue", tries=3)
-time.sleep(4)
-shot("2-home"); print(texts()[:40])
+check("opens straight on Home", sees("Saved destinations", "Start navigation"))
+check("no sign-in", not any("sign in" in x.lower() or "google sign" in x.lower() for x in texts()))
+label = sh("cmd package resolve-activity --brief " + PKG)
+apk = sh(f"pm path {PKG}")
+print("resolve:", label.strip()[-80:], apk.strip()[-60:])
 
-tap("connect to dash", tries=4)
-time.sleep(40)
-clear_dialogs()
-shot("3-dash-view"); print(texts()[:40])
-if tap("satellite", tries=2):
-    time.sleep(10); shot("4-satellite")
-sh("input keyevent 4"); time.sleep(3)
+for name, word in (("vehicles", "Vehicles"), ("expenses", "Expenses"), ("garage", "Garage"), ("more", "Settings")):
+    tap(name, tries=3); check(f"{name} screen", sees(word, wait=10)); shot(f"2-{name}")
 
-if tap("more", tries=3):
-    tap("google maps key", tries=3)
-    for _ in range(12):
-        if any("accept google terms" in t.lower() for t in texts()):
-            break
-        sh("input swipe 540 1500 540 700 400"); time.sleep(1)
-    shot("5-settings"); print(texts()[:40])
-    if tap("accept google terms", tries=2):
-        time.sleep(8); shot("6-terms"); print(texts()[:40])
-        tap("got it", "accept", "agree", "ok", tries=2)
-        time.sleep(4); shot("7-after-terms"); print(texts()[:40])
-        sh("input keyevent 4"); time.sleep(3)
-        tap("more", tries=2); tap("google maps key", tries=3)
-        for _ in range(12):
-            if any("google terms" in t.lower() or "google maps is ready" in t.lower() for t in texts()):
-                break
-            sh("input swipe 540 1500 540 700 400"); time.sleep(1)
-        shot("8-settings-again"); print(texts()[:40])
+tap("app update, google maps key", tries=3)
+check("update section", sees("Check for update"))
+tap("check for update", tries=3)
+found = sees("latest version", "New version", wait=40)
+check("update check answers", found); shot("3-update"); print(texts()[:12])
+if any("new version" in x.lower() for x in texts()):
+    for n in nodes():
+        if n["text"] == "Update":
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n["bounds"])); sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}")
+    # Android's page for "install unknown apps", or its installer.
+    check("download reaches Android's install step",
+          sees("Allow from this source", "Do you want to", "Update this app", "Install unknown apps", wait=120))
+    shot("3-installer"); print(texts()[:12])
+
+print("--- first trip, so that Android has a GPS position"); open_app(DEST); start_trip()
+for _ in range(5):
+    adb("emu", "geo", "fix", "73.1305", "19.2403"); time.sleep(2)
+print("--- plan a trip online"); open_app(DEST)
+shot("4-route-online"); print(texts()[:25])
+check("online: road distance", sees(" km", wait=40) and not any("direct" in x for x in texts()))
+start_trip(); sh("input keyevent 4") if any("searching" in x.lower() for x in texts()) else None
+shot("4-dash-online"); print(texts()[:25])
+time.sleep(10)
+print("saved routes:", sh(f"ls -l {D}/files/routes").strip())
+check("route saved on the phone", ".json" in sh(f"ls {D}/files/routes"))
+
+print("--- same trip with no internet"); internet(False); open_app(DEST)
+check("offline: planning screen uses the saved route", sees("No internet · saved route"))
+shot("5-route-offline")
+start_trip(); check("offline: dash screen says saved route", sees("Offline map with the saved route"))
+shot("5-dash-offline"); print(texts()[:25])
+
+print("--- a new place with no internet"); open_app("geo:18.5204,73.8567")
+check("offline, new place: straight-line distance", sees("direct"))
+shot("6-route-offline-new")
+start_trip(); check("offline, new place: direction and distance", sees("direction and distance only"))
+shot("6-dash-offline-new")
+
+print("--- internet returns"); internet(True)
+gone = False
+for _ in range(20):
+    now = " ".join(texts())
+    if now and "No internet" not in now: gone = True; break
+    time.sleep(3)
+check("internet back: message goes by itself", gone)
+time.sleep(15)
+check("internet back: route fetched by itself", "18.5204_73.8567.json" in sh(f"ls {D}/files/routes"))
+shot("7-dash-internet-back"); print(texts()[:25])
+if tap("satellite", tries=2): time.sleep(8); shot("8-satellite")
+check("app still running", bool(sh(f"pidof {PKG}").strip()))
 
 log = sh(f"logcat -d -v time").replace(key, "<key>")
 open(f"{OUT}/logcat.txt", "w").write(log)
@@ -114,3 +181,8 @@ pat = re.compile(r"Google Android Maps|Google Maps Android|Authorization|API.?ke
 print("===== LOG", len(log.splitlines()), "lines")
 for line in [l for l in log.splitlines() if pat.search(l) and "service_id=71" not in l and "cutoffSize" not in l][:120]:
     print(line[:300])
+
+crashes = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"Process: {PKG}" in l]
+check("no crash", not any(PKG in l for l in crashes))
+print("===== RESULT:", "all passed" if not failures else "FAILED: " + "; ".join(failures))
+sys.exit(1 if failures else 0)

@@ -63,7 +63,6 @@ import com.example.opendash.ui.theme.*
 import com.example.opendash.data.DashWallpaperFit
 import com.example.opendash.data.DashWallpaperKind
 import com.example.opendash.data.DashWallpaperPaths
-import com.example.opendash.viewmodel.AuthViewModel
 import com.example.opendash.viewmodel.ConnectionState
 import com.example.opendash.viewmodel.DashViewModel
 
@@ -81,19 +80,10 @@ private enum class MorePage(val title: String) {
 fun SettingsScreen(
     conn: ConnectionState,
     onConnChange: (ConnectionState) -> Unit,
-    authViewModel: AuthViewModel,
     dashViewModel: DashViewModel,
-    onSignedOut: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val auth by authViewModel.state.collectAsState()
     val dashUi by dashViewModel.ui.collectAsState()
-    val email = auth.email ?: "Not signed in"
-    val initials = remember(auth.email, auth.displayName) {
-        val src = auth.displayName?.takeIf { it.isNotBlank() } ?: auth.email ?: "?"
-        src.split(" ", ".", "@").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "?" }
-    }
-
     var autoConnect by remember { mutableStateOf(true) }
     var screenOff   by remember { mutableStateOf(true) }
     var keepAwake   by remember { mutableStateOf(true) }
@@ -165,7 +155,6 @@ fun SettingsScreen(
         com.example.opendash.dash.nav.VoiceMode.CHIME -> "Chime"
         com.example.opendash.dash.nav.VoiceMode.FULL  -> "Full TTS"
     }
-    var updateMessage by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf(MorePage.ROOT) }
     BackHandler(enabled = page != MorePage.ROOT) { page = MorePage.ROOT }
 
@@ -234,7 +223,7 @@ fun SettingsScreen(
 
             SectionLabel("General")
             SettingsGroup(padding = 6.dp) {
-                MoreRow(OpenDashIcons.Gear, "Settings", "Google Maps key, voice commands, connection, wallpaper", onClick = { page = MorePage.SETTINGS })
+                MoreRow(OpenDashIcons.Gear, "Settings", "App update, Google Maps key, voice commands, wallpaper", onClick = { page = MorePage.SETTINGS })
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
                 MoreRow(OpenDashIcons.Dash, "About", "GTF Dash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
@@ -244,25 +233,14 @@ fun SettingsScreen(
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
                 MoreRow(OpenDashIcons.Flag, "License", "Open source notices", onClick = { page = MorePage.LICENSE })
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
-                MoreRow(OpenDashIcons.Cal, "Changelog", "1.3 stable: expressive UI, themes, vehicles, garage", last = true, onClick = { page = MorePage.CHANGELOG })
+                MoreRow(OpenDashIcons.Cal, "Changelog", "What is new in ${BuildConfig.VERSION_NAME}", last = true, onClick = { page = MorePage.CHANGELOG })
             }
             return@Column
         }
 
-        // Account card
-        SectionLabel("Account")
+        SectionLabel("App update")
         SettingsGroup(padding = 14.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SettingsIconBubble(OpenDashIcons.Person)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    auth.displayName?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = GeistFamily)
-                    }
-                    Text(email, color = if (auth.displayName.isNullOrBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = if (auth.displayName.isNullOrBlank()) 15.5.sp else 12.5.sp, fontWeight = if (auth.displayName.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal, fontFamily = GeistFamily, modifier = Modifier.padding(top = 2.dp))
-                }
-                Icon(OpenDashIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
+            UpdateSettings()
         }
 
         SectionLabel("Connection")
@@ -633,38 +611,10 @@ fun SettingsScreen(
             OpenDashSegmented(listOf("Kilometres", "Miles"), units, { units = it }, Modifier.fillMaxWidth())
         }
 
-        SectionLabel("Sync")
-        SettingsGroup(padding = 6.dp) {
-            val (syncTitle, syncSub) = when {
-                !auth.syncAvailable -> "Local only" to "Add your own Firebase project to sync across devices"
-                auth.isSignedIn     -> "Synced" to (auth.email ?: "Signed in")
-                else                -> "Not signed in" to "Sign in to sync across devices · data stays local until then"
-            }
-            SettingRow(OpenDashIcons.Sync, syncTitle, syncSub,
-                control = {
-                    OpenDashChip(
-                        if (auth.isSignedIn) "On" else "Off",
-                        if (auth.isSignedIn) ChipTone.Gold else ChipTone.Off, dot = true,
-                    )
-                }, last = true)
-        }
-
         Spacer(Modifier.height(22.dp))
 
-        if (auth.isSignedIn) {
-            OpenDashBtn(
-                "Sign out",
-                onClick = { authViewModel.signOut(); onSignedOut() },
-                icon = OpenDashIcons.Power,
-                variant = BtnVariant.Danger,
-                size = BtnSize.Md,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-        }
-
         Text(
-            "GTF Dash v${BuildConfig.VERSION_NAME} · ${if (!auth.syncAvailable) "local only" else if (auth.isSignedIn) "sync on" else "sync off"}",
+            "GTF Dash v${BuildConfig.VERSION_NAME}",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = GeistMonoFamily,
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp),
         )
@@ -740,10 +690,12 @@ private fun MoreRow(
 private fun MoreInformationPage(page: MorePage, onBack: () -> Unit) {
     val sections = when (page) {
         MorePage.ABOUT -> listOf(
-            "GTF Dash v${BuildConfig.VERSION_NAME}" to "Powered by GTF. Google Maps on the Tripper Dash with the phone locked, built on OpenDash. Open-source navigation, ride management, dash wallpapers, media cards, and call controls for compatible Tripper displays.",
-            "Privacy" to "GTF Dash works locally by default. Dash credentials use encrypted preferences and wallpaper media stays in app-private storage.",
+            "GTF Dash v${BuildConfig.VERSION_NAME}" to "Made for Royal Enfield riders (unofficial). Powered by GTF. Google Maps on the Tripper Dash with the phone locked, built on OpenDash. Open-source navigation, ride management, dash wallpapers, media cards, and call controls for compatible Tripper displays.",
+            "Privacy" to "There is no account and no sync: rides, fuel, expenses and saved places stay on this phone. Dash credentials use encrypted preferences and wallpaper media stays in app-private storage.",
         )
         MorePage.HELP -> listOf(
+            "Starting without internet" to "GTF Dash uses the offline map and says No internet. If you have planned a trip to the same place before, it follows that saved route; otherwise it shows the direction and straight-line distance. When internet returns it goes back to Google Maps by itself.",
+            "Updating" to "Settings, App update, Check for update. Nothing is checked or downloaded until you tap it.",
             "Connect to Tripper Dash" to "Turn on the bike, choose Connect to dash, select the RE_* network, and confirm the exact SSID before it is saved.",
             "Navigation" to "Share a destination from Google Maps, review the route, start navigation, and connect the dash. Active navigation keeps its existing projection behavior.",
             "Dash wallpaper" to "Add up to five images, GIFs, or MP4 videos. Video playback is capped at 8 fps. Crop with the display guide, then use joystick left/right while the dash is idle.",
@@ -761,6 +713,14 @@ private fun MoreInformationPage(page: MorePage, onBack: () -> Unit) {
             "Maps" to "Offline map data © OpenStreetMap contributors. Google Maps content is provided by the Google Navigation SDK under Google's terms.",
         )
         MorePage.CHANGELOG -> listOf(
+            "1.7.0" to listOf(
+                "The app is called GTF Dash everywhere, including under its icon.",
+                "Check for update in Settings, only when you tap it.",
+                "Starting a trip without internet: saved route, or direction and distance.",
+                "Goes back to Google Maps by itself when internet returns.",
+                "Removed sign-in and cloud sync. Your data stays on this phone.",
+                "Smaller download.",
+            ).joinToString("\n") { "- $it" },
             "1.3 stable" to listOf(
                 "Material 3 Expressive UI refresh across the app.",
                 "Added Dynamic Wallpaper theming as the first theme option.",

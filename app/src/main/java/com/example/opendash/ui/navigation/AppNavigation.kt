@@ -32,14 +32,12 @@ import com.example.opendash.ui.OpenDashIcons
 import com.example.opendash.ui.screens.*
 import com.example.opendash.ui.theme.*
 import com.example.opendash.viewmodel.AppViewModel
-import com.example.opendash.viewmodel.AuthViewModel
 import com.example.opendash.viewmodel.ConnStage
 import com.example.opendash.viewmodel.ConnectionState
 import com.example.opendash.viewmodel.DashViewModel
 import com.example.opendash.viewmodel.RouteViewModel
 
 sealed class Screen(val route: String) {
-    object Login    : Screen("login")
     object Home     : Screen("home")
     object Vehicles : Screen("vehicles")
     object Expenses : Screen("expenses")
@@ -66,7 +64,6 @@ private val shellRoutes = bottomRoutes + homeChildRoutes
 
 @Composable
 fun AppNavigation(
-    authViewModel: AuthViewModel = viewModel(),
     appViewModel: AppViewModel = viewModel(),
     dashViewModel: DashViewModel = viewModel(),
     routeViewModel: RouteViewModel = viewModel(),
@@ -98,7 +95,7 @@ fun AppNavigation(
 
     // Auto-navigate to Route when a Maps share arrives
     LaunchedEffect(routeState.pendingNavigate, currentRoute) {
-        if (routeState.pendingNavigate && currentRoute != null && currentRoute != Screen.Login.route) {
+        if (routeState.pendingNavigate && currentRoute != null) {
             if (currentRoute != Screen.Route.route) {
                 navController.navigate(Screen.Route.route) { launchSingleTop = true }
             }
@@ -155,7 +152,7 @@ fun AppNavigation(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = Screen.Login.route,
+                startDestination = Screen.Home.route,
                 enterTransition = {
                     val direction = transitionDirection(initialState.destination.route, targetState.destination.route)
                     slideInHorizontally(tween(350)) { width -> width * direction } + fadeIn(tween(350))
@@ -173,22 +170,6 @@ fun AppNavigation(
                     slideOutHorizontally(tween(200)) { width -> width * direction } + fadeOut(tween(200))
                 },
             ) {
-                composable(Screen.Login.route) {
-                    LoginScreen(
-                        authViewModel = authViewModel,
-                        onSignedIn = {
-                            navController.navigate(Screen.Home.route) {
-                                popUpTo(Screen.Login.route) { inclusive = true }
-                            }
-                        },
-                        onSkip = {
-                            navController.navigate(Screen.Home.route) {
-                                popUpTo(Screen.Login.route) { inclusive = true }
-                            }
-                        },
-                    )
-                }
-
                 composable(Screen.Home.route) {
                     HomeScreen(
                         conn = conn,
@@ -252,13 +233,7 @@ fun AppNavigation(
                     SettingsScreen(
                         conn = conn,
                         onConnChange = { appViewModel.setConn(it) },
-                        authViewModel = authViewModel,
                         dashViewModel = dashViewModel,
-                        onSignedOut = {
-                            navController.navigate(Screen.Login.route) {
-                                popUpTo(0) { inclusive = true }
-                            }
-                        },
                         onBack = { navController.navigate(Screen.Home.route) { launchSingleTop = true } },
                     )
                 }
