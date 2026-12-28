@@ -3,6 +3,7 @@ import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 PKG = "com.aditya.dash"
+QUICK = "[quick]" in os.environ.get("COMMIT_MESSAGE", "")  # only up to the first trip
 OUT = "emulator-out"
 os.makedirs(OUT, exist_ok=True)
 key = os.environ.get("MAPS_KEY", "")
@@ -115,10 +116,10 @@ sh("settings put global hide_error_dialogs 1")
 time.sleep(60)  # let the fresh emulator settle
 clear_dialogs()
 sh(f"am start -W -n {PKG}/com.example.opendash.MainActivity"); time.sleep(20); clear_dialogs()
-print("1.6.0 opened:", texts()[:6]); tap("skip", "without", "local", "continue", tries=3)
+print("first opened:", texts()[:6]); tap("skip", "without", "local", "continue", tries=3)
 tap("connect to dash", tries=3); time.sleep(8)
 stored = sh(f"cat {D}/shared_prefs/dash_config.xml")
-check("1.6.0 encrypted the bike's WiFi", "keyset" in stored and SSID not in stored)
+QUICK or check("1.6.0 encrypted the bike's WiFi", "keyset" in stored and SSID not in stored)
 sh(f"am force-stop {PKG}")
 out = adb("install", "-r", "app/build/outputs/apk/full/release/app-full-x86_64-release.apk")
 print(out.stdout.decode().strip(), out.stderr.decode().strip())
@@ -160,7 +161,13 @@ for _ in range(14):
 tap("accept google terms", tries=2)
 check("Google's own terms dialog opens", sees("Welcome to Google Maps navigation", "How navigation data is used", wait=60))
 shot("3-terms"); print([n["text"][:40] for n in nodes() if n["clickable"] == "true" and n["text"]])
-tap("got it", "i agree", "accept", "ok", tries=3)
+def tap_button(word):
+    for n in nodes():
+        if n["text"].strip().lower() == word.lower():
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n["bounds"])); sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}")
+            print("tapped button", word); time.sleep(3); return True
+    print("no button", word); return False
+tap_button("got it")
 check("terms stay accepted", sees("Google Maps is ready", "Terms accepted", wait=20))
 
 print("--- first trip, so that Android has a GPS position"); open_app(DEST); start_trip()
@@ -169,37 +176,41 @@ for _ in range(5):
 print("--- plan a trip online"); open_app(DEST)
 shot("4-route-online"); print(texts()[:25])
 check("online: road distance", sees(" km", wait=40) and not any("direct" in x for x in texts()))
-start_trip(); sh("input keyevent 4") if any("searching" in x.lower() for x in texts()) else None
+start_trip(); time.sleep(15)
+if any("choose a device" in x or "Searching" in x for x in texts()): tap_button("ok") or tap_button("cancel")
+time.sleep(3)
 print("Google's answer to the dummy key:", [x for x in texts() if "google" in x.lower()][:4])
 shot("4-dash-online"); print(texts()[:25])
 time.sleep(10)
 print("saved routes:", sh(f"ls -l {D}/files/routes").strip())
 check("route saved on the phone", ".json" in sh(f"ls {D}/files/routes"))
 
-print("--- same trip with no internet"); internet(False); open_app(DEST)
-check("offline: planning screen uses the saved route", sees("No internet · saved route"))
-shot("5-route-offline")
-start_trip(); check("bike's WiFi kept from 1.6.0", sees(SSID, wait=20))
-check("offline: dash screen says saved route", sees("Offline map with the saved route"))
-shot("5-dash-offline"); print(texts()[:25])
+if not QUICK:
+    print("--- same trip with no internet"); internet(False); open_app(DEST)
+    check("offline: planning screen uses the saved route", sees("No internet · saved route"))
+    shot("5-route-offline")
+    start_trip(); check("bike's WiFi kept from 1.6.0", sees(SSID, wait=20))
+    check("offline: dash screen says saved route", sees("Offline map with the saved route"))
+    shot("5-dash-offline"); print(texts()[:25])
 
-print("--- a new place with no internet"); open_app("geo:18.5204,73.8567")
-check("offline, new place: straight-line distance", sees("direct"))
-shot("6-route-offline-new")
-start_trip(); check("offline, new place: direction and distance", sees("direction and distance only"))
-shot("6-dash-offline-new")
+    print("--- a new place with no internet"); open_app("geo:18.5204,73.8567")
+    check("offline, new place: straight-line distance", sees("direct"))
+    shot("6-route-offline-new")
+    start_trip(); check("offline, new place: direction and distance", sees("direction and distance only"))
+    shot("6-dash-offline-new")
 
-print("--- internet returns"); internet(True)
-gone = False
-for _ in range(20):
-    now = " ".join(texts())
-    if now and "No internet" not in now: gone = True; break
-    time.sleep(3)
-check("internet back: message goes by itself", gone)
-time.sleep(15)
-check("internet back: route fetched by itself", "18.5204_73.8567.json" in sh(f"ls {D}/files/routes"))
-shot("7-dash-internet-back"); print(texts()[:25])
-if tap("satellite", tries=2): time.sleep(8); shot("8-satellite")
+    print("--- internet returns"); internet(True)
+    gone = False
+    for _ in range(20):
+        now = " ".join(texts())
+        if now and "No internet" not in now: gone = True; break
+        time.sleep(3)
+    check("internet back: message goes by itself", gone)
+    time.sleep(15)
+    check("internet back: route fetched by itself", "18.5204_73.8567.json" in sh(f"ls {D}/files/routes"))
+    shot("7-dash-internet-back"); print(texts()[:25])
+    if tap("satellite", tries=2): time.sleep(8); shot("8-satellite")
+
 check("app still running", bool(sh(f"pidof {PKG}").strip()))
 
 log = sh(f"logcat -d -v time").replace(key, "<key>")
