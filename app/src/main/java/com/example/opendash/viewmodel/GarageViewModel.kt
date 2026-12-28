@@ -176,8 +176,8 @@ class GarageViewModel(app: Application) : AndroidViewModel(app) {
         val file = exportFile("opendash-expenses-${periodLabel.lowercase(Locale.US).replace(' ', '-')}.doc")
         file.writeText(
             buildString {
-                appendLine("<html><head><meta charset=\"utf-8\"><title>OpenDash Expenses</title></head><body>")
-                appendLine("<h1>OpenDash Expenses - ${html(periodLabel)}</h1>")
+                appendLine("<html><head><meta charset=\"utf-8\"><title>GTF Dash Expenses</title></head><body>")
+                appendLine("<h1>GTF Dash Expenses - ${html(periodLabel)}</h1>")
                 appendLine("<p>Total: ₹${"%,.2f".format(selected.sumOf { it.amount })}</p>")
                 appendLine("<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\">")
                 appendLine("<tr><th>Date</th><th>Category</th><th>Amount</th><th>Note</th></tr>")

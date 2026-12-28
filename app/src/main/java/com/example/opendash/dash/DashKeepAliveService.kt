@@ -145,7 +145,7 @@ class DashKeepAliveService : Service() {
             @Suppress("DEPRECATION") Notification.Builder(this)
 
         return builder
-            .setContentTitle("Aditya Dash is streaming to the dash")
+            .setContentTitle("GTF Dash is streaming to the dash")
             .setContentText("Map is live on the Tripper. Screen can stay off.")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)

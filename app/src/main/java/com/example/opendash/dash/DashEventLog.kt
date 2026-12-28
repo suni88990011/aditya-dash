@@ -44,7 +44,7 @@ object DashEventLog {
     }
 
     fun asText(): String =
-        "Aditya Dash event log\n" + _stats.value.let {
+        "GTF Dash event log\n" + _stats.value.let {
             "packets=${it.packets} acks=${it.acks} buttons=${it.buttons} other=${it.other}\n"
         } + _lines.value.joinToString("\n")
 }

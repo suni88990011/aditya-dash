@@ -1,5 +1,6 @@
 package com.example.opendash.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -25,7 +27,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
 import com.example.opendash.BuildConfig
-import com.example.opendash.ui.components.CircularDash
+import com.example.opendash.R
 import com.example.opendash.ui.components.BtnShape
 import com.example.opendash.ui.theme.*
 import com.example.opendash.viewmodel.AuthViewModel
@@ -98,19 +100,17 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                CircularDash(
-                    size = 140.dp,
-                    pan = Offset.Zero,
-                    zoom = 1.05f,
-                    compact = true,
-                    live = true,
+                Image(
+                    painterResource(R.drawable.gtf_dash_logo),
+                    contentDescription = "GTF Dash",
+                    modifier = Modifier.size(150.dp),
                 )
 
                 Spacer(Modifier.height(30.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "OpenDash",
+                        "GTF Dash",
                         color = TextHi,
                         fontFamily = GeistMonoFamily,
                         fontWeight = FontWeight.Bold,
@@ -121,6 +121,8 @@ fun LoginScreen(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Gold))
                 }
 
+                Spacer(Modifier.height(4.dp))
+                Text("Powered by GTF", color = Gold, fontSize = 13.sp)
                 Spacer(Modifier.height(12.dp))
 
                 Text(

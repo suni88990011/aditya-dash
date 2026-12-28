@@ -120,7 +120,7 @@ fun HomeScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        Eyebrow("OpenDash", Modifier.padding(bottom = 8.dp, start = 4.dp))
+        Eyebrow("GTF Dash · Powered by GTF", Modifier.padding(bottom = 8.dp, start = 4.dp))
         OpenDashCard(modifier = Modifier.fillMaxWidth(), padding = 6.dp) {
             OpenDashRow(
                 "Start navigation",

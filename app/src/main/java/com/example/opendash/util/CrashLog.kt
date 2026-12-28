@@ -24,7 +24,7 @@ object CrashLog {
                 val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
                 val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                 File(app.filesDir, FILE).writeText(
-                    "Aditya Dash crash at $time\n" +
+                    "GTF Dash crash at $time\n" +
                         "Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n" +
                         "Thread: ${thread.name}\n\n" + trace.take(12_000)
                 )

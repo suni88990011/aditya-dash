@@ -2,6 +2,8 @@ package com.example.opendash.ui.components
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.Context
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +41,7 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PolylineOptions
+import com.google.android.libraries.navigation.NavigationView
 import kotlinx.coroutines.delay
 
 /**
@@ -67,7 +70,7 @@ fun PhoneMap(
         if (!wantGoogle) null else runCatching {
             // The key must reach the SDK before its first map is created.
             GoogleNavEngine.get(context.applicationContext as Application).applyKey()
-            MapView(context).apply { onCreate(null); onStart() }
+            openGoogleMap(context)
         }.onFailure {
             problem = "Google map did not open: ${it.message ?: it.javaClass.simpleName}"
             DebugLog.w("PhoneMap") { "Google map unavailable: $it" }
@@ -93,17 +96,17 @@ fun PhoneMap(
     DisposableEffect(mapView, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_RESUME -> mapView.resume()
+                Lifecycle.Event.ON_PAUSE -> mapView.pause()
                 else -> {}
             }
         }
         lifecycle.addObserver(observer)
-        mapView.getMapAsync { map = it }
+        mapView.ready { map = it }
         onDispose {
             map = null
             lifecycle.removeObserver(observer)
-            runCatching { mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+            runCatching { mapView.close() }
         }
     }
 
@@ -140,7 +143,7 @@ fun PhoneMap(
     LaunchedEffect(map, riderLat, riderLng, riderBearing, navMode, navZoom, fitRoute, routePoints, dest) {
         val m = map ?: return@LaunchedEffect
         // Fitting a route needs the map to have been laid out.
-        while (mapView.width == 0) delay(50)
+        while (mapView.view.width == 0) delay(50)
         runCatching {
             when {
                 fitRoute && routePoints.size >= 2 -> {
@@ -166,7 +169,7 @@ fun PhoneMap(
     }
 
     Box(modifier) {
-        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        AndroidView(factory = { mapView.view }, modifier = Modifier.fillMaxSize())
         FilledTonalButton(
             onClick = {
                 type = if (type == DashMapType.NORMAL) DashMapType.SATELLITE else DashMapType.NORMAL
@@ -176,6 +179,44 @@ fun PhoneMap(
             modifier = Modifier.align(Alignment.CenterEnd),
         ) { Text(if (type == DashMapType.NORMAL) "Satellite" else "Map", fontSize = 11.sp) }
         problem?.let { MapProblem(it, Modifier.align(Alignment.Center)) }
+    }
+}
+
+/** The two views Google's SDK offers for a map, behind one set of calls. */
+private interface GoogleMapHost {
+    val view: View
+    fun ready(onMap: (GoogleMap) -> Unit)
+    fun resume()
+    fun pause()
+    fun close()
+}
+
+/**
+ * The plain map view, or the navigation one if that refuses to open: the key is typed in
+ * by the rider, and the plain view may only look for a key built into the app.
+ */
+private fun openGoogleMap(context: Context): GoogleMapHost = runCatching<GoogleMapHost> {
+    val v = MapView(context)
+    v.onCreate(null); v.onStart()
+    object : GoogleMapHost {
+        override val view = v
+        override fun ready(onMap: (GoogleMap) -> Unit) = v.getMapAsync { onMap(it) }
+        override fun resume() = v.onResume()
+        override fun pause() = v.onPause()
+        override fun close() { v.onPause(); v.onStop(); v.onDestroy() }
+    }
+}.onSuccess { DebugLog.i("PhoneMap") { "Opened plain MapView" } }.getOrElse { first ->
+    DebugLog.w("PhoneMap") { "Plain MapView failed: $first" }
+    val v = NavigationView(context)
+    v.onCreate(null); v.onStart()
+    v.setNavigationUiEnabled(false)
+    DebugLog.i("PhoneMap") { "Opened NavigationView" }
+    object : GoogleMapHost {
+        override val view = v
+        override fun ready(onMap: (GoogleMap) -> Unit) = v.getMapAsync { onMap(it) }
+        override fun resume() = v.onResume()
+        override fun pause() = v.onPause()
+        override fun close() { v.onPause(); v.onStop(); v.onDestroy() }
     }
 }
 

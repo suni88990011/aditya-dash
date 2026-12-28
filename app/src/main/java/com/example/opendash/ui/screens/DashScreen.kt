@@ -168,7 +168,7 @@ fun DashScreen(vm: DashViewModel = viewModel()) {
                                 modifier = Modifier.padding(top = 3.dp),
                             )
                             Text(
-                                "OpenDash will remember this exact SSID for future reconnects.",
+                                "GTF Dash will remember this exact SSID for future reconnects.",
                                 color = TextMid,
                                 fontSize = 11.5.sp,
                                 modifier = Modifier.padding(top = 4.dp),

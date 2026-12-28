@@ -80,14 +80,16 @@ tap("skip", "without", "local", "continue", tries=3)
 time.sleep(4)
 shot("2-home"); print(texts()[:40])
 
-sh(f"am start -a android.intent.action.VIEW -d 'geo:19.2183,72.9781?q=19.2183,72.9781(Thane)' {PKG}")
+tap("connect to dash", tries=4)
 time.sleep(40)
 clear_dialogs()
-shot("3-route"); print(texts()[:40])
+shot("3-dash-view"); print(texts()[:40])
 if tap("satellite", tries=2):
-    time.sleep(10); shot("4-route-satellite")
+    time.sleep(10); shot("4-satellite")
+sh("input keyevent 4"); time.sleep(3)
 
 if tap("more", tries=3):
+    tap("google maps key", tries=3)
     for _ in range(12):
         if any("accept google terms" in t.lower() for t in texts()):
             break
@@ -98,17 +100,17 @@ if tap("more", tries=3):
         tap("got it", "accept", "agree", "ok", tries=2)
         time.sleep(4); shot("7-after-terms"); print(texts()[:40])
         sh("input keyevent 4"); time.sleep(3)
-        tap("more", tries=2)
+        tap("more", tries=2); tap("google maps key", tries=3)
         for _ in range(12):
             if any("google terms" in t.lower() or "google maps is ready" in t.lower() for t in texts()):
                 break
             sh("input swipe 540 1500 540 700 400"); time.sleep(1)
         shot("8-settings-again"); print(texts()[:40])
 
-log = sh("logcat -d -v time").replace(key, "<key>")
+log = sh(f"logcat -d -v time").replace(key, "<key>")
 open(f"{OUT}/logcat.txt", "w").write(log)
 pat = re.compile(r"Google Android Maps|Google Maps Android|Authorization|API.?key|GoogleNavEngine|PhoneMap|"
                  r"NavigationApi|FATAL|E/AndroidRuntime|Mbgl", re.I)
-print("===== LOG")
+print("===== LOG", len(log.splitlines()), "lines")
 for line in [l for l in log.splitlines() if pat.search(l) and "service_id=71" not in l and "cutoffSize" not in l][:120]:
     print(line[:300])

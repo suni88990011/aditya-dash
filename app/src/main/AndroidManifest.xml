@@ -99,7 +99,7 @@
         <service
             android:name=".media.OpenDashNotificationListener"
             android:exported="false"
-            android:label="OpenDash media and calls"
+            android:label="GTF Dash media and calls"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

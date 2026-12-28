@@ -236,7 +236,7 @@ fun SettingsScreen(
             SettingsGroup(padding = 6.dp) {
                 MoreRow(OpenDashIcons.Gear, "Settings", "Google Maps key, voice commands, connection, wallpaper", onClick = { page = MorePage.SETTINGS })
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
-                MoreRow(OpenDashIcons.Dash, "About", "Aditya Dash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })
+                MoreRow(OpenDashIcons.Dash, "About", "GTF Dash v${BuildConfig.VERSION_NAME}", onClick = { page = MorePage.ABOUT })
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
                 MoreRow(OpenDashIcons.Bell, "Help", "Connection and dash wallpaper guidance", onClick = { page = MorePage.HELP })
                 SettingsDivider(Modifier.padding(horizontal = 6.dp))
@@ -664,7 +664,7 @@ fun SettingsScreen(
         }
 
         Text(
-            "Aditya Dash v${BuildConfig.VERSION_NAME} · ${if (!auth.syncAvailable) "local only" else if (auth.isSignedIn) "sync on" else "sync off"}",
+            "GTF Dash v${BuildConfig.VERSION_NAME} · ${if (!auth.syncAvailable) "local only" else if (auth.isSignedIn) "sync on" else "sync off"}",
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = GeistMonoFamily,
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp),
         )
@@ -740,8 +740,8 @@ private fun MoreRow(
 private fun MoreInformationPage(page: MorePage, onBack: () -> Unit) {
     val sections = when (page) {
         MorePage.ABOUT -> listOf(
-            "Aditya Dash v${BuildConfig.VERSION_NAME}" to "Google Maps on the Tripper Dash with the phone locked, built on OpenDash. Open-source navigation, ride management, dash wallpapers, media cards, and call controls for compatible Tripper displays.",
-            "Privacy" to "OpenDash works locally by default. Dash credentials use encrypted preferences and wallpaper media stays in app-private storage.",
+            "GTF Dash v${BuildConfig.VERSION_NAME}" to "Powered by GTF. Google Maps on the Tripper Dash with the phone locked, built on OpenDash. Open-source navigation, ride management, dash wallpapers, media cards, and call controls for compatible Tripper displays.",
+            "Privacy" to "GTF Dash works locally by default. Dash credentials use encrypted preferences and wallpaper media stays in app-private storage.",
         )
         MorePage.HELP -> listOf(
             "Connect to Tripper Dash" to "Turn on the bike, choose Connect to dash, select the RE_* network, and confirm the exact SSID before it is saved.",
@@ -750,13 +750,13 @@ private fun MoreInformationPage(page: MorePage, onBack: () -> Unit) {
             "Media and calls" to "Grant notification access for now-playing and caller cards. Grant call-control permission separately to answer with UP and reject or end with DOWN.",
         )
         MorePage.TERMS -> listOf(
-            "Independent project" to "OpenDash is independent and community-built. The Tripper protocol is unofficial and reverse-engineered.",
+            "Independent project" to "GTF Dash is independent and community-built. The Tripper protocol is unofficial and reverse-engineered.",
             "Ride responsibly" to "Configure the app before riding. Do not interact with the phone in motion, and always follow local laws and road conditions.",
             "No warranty" to "The software is provided without warranty. Compatibility can vary by Android device, vehicle firmware, and connected applications.",
         )
         MorePage.LICENSE -> listOf(
             "OpenDash" to "Distributed under the license included with the source repository.",
-            "Open-source components" to "OpenDash uses Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licenses.",
+            "Open-source components" to "GTF Dash uses Kotlin, Jetpack Compose, MapLibre, OpenFreeMap, OSRM, AndroidX, and other libraries under their respective licenses.",
             "Source" to "Based on OpenDash (github.com/subtlesayak/open-dash), Apache-2.0.",
             "Maps" to "Offline map data © OpenStreetMap contributors. Google Maps content is provided by the Google Navigation SDK under Google's terms.",
         )

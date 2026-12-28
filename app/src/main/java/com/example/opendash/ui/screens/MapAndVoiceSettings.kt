@@ -218,7 +218,7 @@ fun MapAndVoiceSettings(dashViewModel: DashViewModel) {
             Button(onClick = { phoneLauncher.launch(phonePerms) }) { Text("Allow calls and call history") }
             Text(
                 "If nothing happens when you tap this, open the phone's Settings, Apps, " +
-                    "Aditya Dash, Permissions and allow Phone and Call logs there.",
+                    "GTF Dash, Permissions and allow Phone and Call logs there.",
                 color = label, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp),
             )
         }

@@ -115,7 +115,7 @@ class GoogleNavEngine private constructor(private val app: Application) {
     fun showTerms(activity: Activity, onResult: (Boolean) -> Unit) {
         if (!applyKey()) { onResult(false); return }
         runCatching {
-            NavigationApi.showTermsAndConditionsDialog(activity, "Aditya Dash") { accepted ->
+            NavigationApi.showTermsAndConditionsDialog(activity, "GTF Dash") { accepted ->
                 if (accepted) config.termsAccepted = true
                 onResult(accepted)
             }
