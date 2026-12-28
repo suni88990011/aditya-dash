@@ -2,8 +2,10 @@ package com.example.opendash.ui.components
 
 import android.annotation.SuppressLint
 import android.app.Application
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,8 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -57,19 +61,27 @@ fun PhoneMap(
     val context = LocalContext.current
     val config = remember { GoogleNavConfig.get(context) }
     val wantGoogle = config.engine == MapEngine.GOOGLE && config.hasKey
+    // Why Google's map is not on screen, shown over the map instead of failing silently.
+    var problem by remember(wantGoogle) { mutableStateOf<String?>(null) }
     val mapView = remember(wantGoogle) {
         if (!wantGoogle) null else runCatching {
             // The key must reach the SDK before its first map is created.
             GoogleNavEngine.get(context.applicationContext as Application).applyKey()
             MapView(context).apply { onCreate(null); onStart() }
-        }.onFailure { DebugLog.w("PhoneMap") { "Google map unavailable: ${it.message}" } }.getOrNull()
+        }.onFailure {
+            problem = "Google map did not open: ${it.message ?: it.javaClass.simpleName}"
+            DebugLog.w("PhoneMap") { "Google map unavailable: $it" }
+        }.getOrNull()
     }
 
     if (mapView == null) {
-        OpenDashMap(
-            riderLat, riderLng, dest, routePoints, hasLocationPermission,
-            modifier, fitRoute, navMode, riderBearing,
-        )
+        Box(modifier) {
+            OpenDashMap(
+                riderLat, riderLng, dest, routePoints, hasLocationPermission,
+                Modifier.fillMaxSize(), fitRoute, navMode, riderBearing,
+            )
+            problem?.let { MapProblem(it, Modifier.align(Alignment.Center)) }
+        }
         return
     }
 
@@ -92,6 +104,18 @@ fun PhoneMap(
             map = null
             lifecycle.removeObserver(observer)
             runCatching { mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+        }
+    }
+
+    // A key Google refuses leaves the map blank without any callback, so watch for the first draw.
+    var drawn by remember(mapView) { mutableStateOf(false) }
+    LaunchedEffect(map) {
+        val m = map ?: return@LaunchedEffect
+        m.setOnMapLoadedCallback { drawn = true; problem = null; DebugLog.i("PhoneMap") { "Google map drawn" } }
+        delay(15_000)
+        if (!drawn) {
+            problem = "Google has not drawn the map. Check the internet, and that Google accepts the API key."
+            DebugLog.w("PhoneMap") { "Google map not drawn after 15 s" }
         }
     }
 
@@ -151,7 +175,16 @@ fun PhoneMap(
             },
             modifier = Modifier.align(Alignment.CenterEnd),
         ) { Text(if (type == DashMapType.NORMAL) "Satellite" else "Map", fontSize = 11.sp) }
+        problem?.let { MapProblem(it, Modifier.align(Alignment.Center)) }
     }
+}
+
+@Composable
+private fun MapProblem(text: String, modifier: Modifier) {
+    Text(
+        text, color = Color.White, fontSize = 12.sp,
+        modifier = modifier.padding(24.dp).background(Color(0xCC000000)).padding(10.dp),
+    )
 }
 
 @SuppressLint("MissingPermission")

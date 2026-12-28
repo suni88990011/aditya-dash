@@ -16,6 +16,17 @@ def adb(*a, **k):
 def sh(cmd):
     return adb("shell", cmd).stdout.decode(errors="replace")
 
+def clear_dialogs():
+    for _ in range(5):
+        found = nodes()
+        if not any("isn't responding" in n["text"] for n in found):
+            return
+        for n in found:
+            if n["text"] == "Wait":
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", n["bounds"]))
+                sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+        time.sleep(5)
+
 def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(adb("exec-out", "screencap", "-p").stdout)
@@ -28,11 +39,12 @@ def nodes():
     except ET.ParseError:
         return []
 
-def texts():
+def texts():  # what a person would read on screen
     return [n["text"] or n["content-desc"] for n in nodes() if n["text"] or n["content-desc"]]
 
 def tap(*wanted, tries=6):
     for _ in range(tries):
+        clear_dialogs()
         for n in nodes():
             label = (n["text"] or n["content-desc"]).lower()
             if any(w.lower() in label for w in wanted):
@@ -56,16 +68,21 @@ adb("shell", f"run-as {PKG} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/g
     input=prefs.encode())
 print("key saved:", "api_key" in sh(f"run-as {PKG} cat shared_prefs/google_nav.xml"))
 
+sh("settings put global hide_error_dialogs 1")
+time.sleep(60)  # let the fresh emulator settle
+clear_dialogs()
 sh("logcat -c")
 sh(f"am start -W -n {PKG}/com.example.opendash.MainActivity")
-time.sleep(10)
+time.sleep(20)
+clear_dialogs()
 shot("1-start"); print(texts()[:30])
 tap("skip", "without", "local", "continue", tries=3)
 time.sleep(4)
 shot("2-home"); print(texts()[:40])
 
 sh(f"am start -a android.intent.action.VIEW -d 'geo:19.2183,72.9781?q=19.2183,72.9781(Thane)' {PKG}")
-time.sleep(25)
+time.sleep(40)
+clear_dialogs()
 shot("3-route"); print(texts()[:40])
 if tap("satellite", tries=2):
     time.sleep(10); shot("4-route-satellite")
@@ -91,7 +108,7 @@ if tap("more", tries=3):
 log = sh("logcat -d -v time").replace(key, "<key>")
 open(f"{OUT}/logcat.txt", "w").write(log)
 pat = re.compile(r"Google Android Maps|Google Maps Android|Authorization|API.?key|GoogleNavEngine|PhoneMap|"
-                 r"NavigationApi|FATAL|AndroidRuntime|DynamiteModule|Mbgl", re.I)
+                 r"NavigationApi|FATAL|E/AndroidRuntime|Mbgl", re.I)
 print("===== LOG")
-for line in [l for l in log.splitlines() if pat.search(l)][:120]:
+for line in [l for l in log.splitlines() if pat.search(l) and "service_id=71" not in l and "cutoffSize" not in l][:120]:
     print(line[:300])
