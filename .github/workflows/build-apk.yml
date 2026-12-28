@@ -17,6 +17,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Gradle on GitHub's machines otherwise looks elsewhere and signs with a throwaway key.
+      ANDROID_USER_HOME: /home/runner/.android
+      EXPECTED_SHA1: cea9f9df53d6ab7d9110d48ac78557869b332074
     steps:
       - uses: actions/checkout@v4
 
@@ -43,15 +47,10 @@ jobs:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
 
-      - name: Create debug signing key if missing
-        run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -keystore ~/.android/debug.keystore \
-              -storepass android -keypass android -alias androiddebugkey \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+      # A new key would lock the app out of Google Maps and block updating it on the phone,
+      # so stop instead of making one.
+      - name: Check the signing key is there
+        run: test -f ~/.android/debug.keystore
 
       # Larger heap: packaging in the project's default 2 GB can stall.
       - name: Build full
@@ -60,15 +59,18 @@ jobs:
           chmod +x gradlew
           ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:testFullDebugUnitTest :app:assembleFullDebug
 
-      - name: List APKs and signing fingerprint
+      - name: Check the APKs carry the key registered with Google Maps
         run: |
-          find app/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
-          keytool -list -v -keystore ~/.android/debug.keystore -storepass android \
-            | grep -E "SHA1:|SHA256:" | tee -a "$GITHUB_STEP_SUMMARY"
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          for apk in app/build/outputs/apk/full/debug/*.apk; do
+            sha=$("$SIGNER" verify --print-certs "$apk" | grep -i "SHA-1 digest" | head -1 | awk '{print $NF}')
+            echo "$(basename "$apk") signed with $sha"
+            test "$sha" = "$EXPECTED_SHA1"
+          done
 
       - name: Upload full APK (arm64)
         uses: actions/upload-artifact@v4
         with:
-          name: aditya-dash-full-arm64
+          name: gtf-dash-full-arm64
           path: app/build/outputs/apk/full/debug/*arm64-v8a*.apk
           if-no-files-found: error
