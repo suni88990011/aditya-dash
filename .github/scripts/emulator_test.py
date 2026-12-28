@@ -43,6 +43,13 @@ def nodes():
 def texts():  # what a person would read on screen
     return [n["text"] or n["content-desc"] for n in nodes() if n["text"] or n["content-desc"]]
 
+def tap_button(word):
+    for n in nodes():
+        if n["text"].strip().lower() == word.lower():
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n["bounds"])); sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}")
+            print("tapped button", word); time.sleep(3); return True
+    print("no button", word); return False
+
 def tap(*wanted, tries=6):
     for _ in range(tries):
         clear_dialogs()
@@ -156,7 +163,7 @@ if any("new version" in x.lower() for x in texts()):
     shot("3-installer"); print(texts()[:12])
     sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); sh("input keyevent 4"); time.sleep(4)
     print("after coming back:", texts()[:6])
-    if tap("install", tries=3):
+    if tap_button("install"):
         check("Android asks to install the update", sees("Do you want to", "Update this app", wait=30)); print(texts()[:8])
 if OTA:
     print("===== RESULT:", "all passed" if not failures else "FAILED: " + "; ".join(failures)); sys.exit(1 if failures else 0)
@@ -168,12 +175,6 @@ for _ in range(14):
 tap("accept google terms", tries=2)
 check("Google's own terms dialog opens", sees("Welcome to Google Maps navigation", "How navigation data is used", wait=60))
 shot("3-terms"); print([n["text"][:40] for n in nodes() if n["clickable"] == "true" and n["text"]])
-def tap_button(word):
-    for n in nodes():
-        if n["text"].strip().lower() == word.lower():
-            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n["bounds"])); sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}")
-            print("tapped button", word); time.sleep(3); return True
-    print("no button", word); return False
 tap_button("got it")
 check("terms stay accepted", sees("Google Maps is ready", "Terms accepted", wait=20))
 
