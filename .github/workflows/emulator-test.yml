@@ -16,13 +16,15 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       # Gradle on GitHub's machines otherwise looks elsewhere and signs with a throwaway key.
       ANDROID_USER_HOME: /home/runner/.android
       EXPECTED_SHA1: cea9f9df53d6ab7d9110d48ac78557869b332074
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # Fails the build if gradle-wrapper.jar is not an official Gradle file.
       - name: Verify Gradle wrapper
@@ -72,6 +74,15 @@ jobs:
             test "$sha" = "$EXPECTED_SHA1"
           done
 
+      # The version riders have now, to check that updating over it keeps their settings.
+      - name: Build version 1.6.0 to update from
+        timeout-minutes: 25
+        run: |
+          git worktree add ../old 46757de
+          cd ../old && chmod +x gradlew
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8" :app:assembleFullDebug
+          cp app/build/outputs/apk/full/debug/app-full-x86_64-debug.apk "$GITHUB_WORKSPACE/old.apk"
+
       - name: Allow the emulator to use hardware speed
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -91,7 +102,7 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            adb install -r app/build/outputs/apk/full/release/app-full-x86_64-release.apk
+            adb install -r old.apk
             python3 .github/scripts/emulator_test.py
 
       - name: Upload screenshots and log

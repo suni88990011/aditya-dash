@@ -69,6 +69,11 @@ prefs = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>"
 D = f"/data/data/{PKG}"
 owner = sh(f"stat -c %u {D}").strip()
 sh(f"mkdir -p {D}/shared_prefs")
+# A bike paired in 1.6.0: it moves this into its encrypted settings when first opened.
+SSID = "RE_TEST_260101"
+adb("shell", f"cat > {D}/shared_prefs/dash_config.xml", input=(
+    "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>"
+    f'<string name="ssid">{SSID}</string></map>').encode())
 adb("shell", f"cat > {D}/shared_prefs/google_nav.xml", input=prefs.encode())
 sh(f"chown -R {owner}:{owner} {D}/shared_prefs; chmod 771 {D}/shared_prefs; chmod 660 {D}/shared_prefs/*; restorecon -R {D}")
 print("key saved:", "api_key" in sh(f"cat {D}/shared_prefs/google_nav.xml"))
@@ -109,6 +114,17 @@ def start_trip():
 sh("settings put global hide_error_dialogs 1")
 time.sleep(60)  # let the fresh emulator settle
 clear_dialogs()
+sh(f"am start -W -n {PKG}/com.example.opendash.MainActivity"); time.sleep(20); clear_dialogs()
+print("1.6.0 opened:", texts()[:6]); tap("skip", "without", "local", "continue", tries=3)
+tap("connect to dash", tries=3); time.sleep(8)
+stored = sh(f"cat {D}/shared_prefs/dash_config.xml")
+check("1.6.0 encrypted the bike's WiFi", "keyset" in stored and SSID not in stored)
+sh(f"am force-stop {PKG}")
+out = adb("install", "-r", "app/build/outputs/apk/full/release/app-full-x86_64-release.apk")
+print(out.stdout.decode().strip(), out.stderr.decode().strip())
+check("1.7.0 installs over 1.6.0", b"Success" in out.stdout)
+print(sh(f"dumpsys package {PKG} | grep versionName").strip())
+check("Google key kept", key in sh(f"cat {D}/shared_prefs/google_nav.xml"))
 sh("logcat -c")
 sh(f"am start -W -n {PKG}/com.example.opendash.MainActivity")
 time.sleep(20)
@@ -137,6 +153,14 @@ if any("new version" in x.lower() for x in texts()):
           sees("Allow from this source", "Do you want to", "Update this app", "Install unknown apps", wait=120))
     shot("3-installer"); print(texts()[:12])
 
+print("--- Google terms in the smaller app"); open_app(); tap("more", tries=3); tap("app update, google maps key", tries=3)
+for _ in range(14):
+    if any("accept google terms" in x.lower() for x in texts()): break
+    sh("input swipe 540 1500 540 700 400"); time.sleep(1)
+tap("accept google terms", tries=2); time.sleep(8); shot("3-terms"); print(texts()[:12])
+check("terms dialog opens", sees("Got it", "Accept", "Agree", "Terms", wait=10))
+tap("got it", "accept", "agree", "ok", tries=2); time.sleep(4); print(texts()[:30])
+
 print("--- first trip, so that Android has a GPS position"); open_app(DEST); start_trip()
 for _ in range(5):
     adb("emu", "geo", "fix", "73.1305", "19.2403"); time.sleep(2)
@@ -152,7 +176,8 @@ check("route saved on the phone", ".json" in sh(f"ls {D}/files/routes"))
 print("--- same trip with no internet"); internet(False); open_app(DEST)
 check("offline: planning screen uses the saved route", sees("No internet · saved route"))
 shot("5-route-offline")
-start_trip(); check("offline: dash screen says saved route", sees("Offline map with the saved route"))
+start_trip(); check("bike's WiFi kept from 1.6.0", sees(SSID, wait=20))
+check("offline: dash screen says saved route", sees("Offline map with the saved route"))
 shot("5-dash-offline"); print(texts()[:25])
 
 print("--- a new place with no internet"); open_app("geo:18.5204,73.8567")
