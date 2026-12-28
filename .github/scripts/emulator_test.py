@@ -137,7 +137,8 @@ label = sh("cmd package resolve-activity --brief " + PKG)
 apk = sh(f"pm path {PKG}")
 print("resolve:", label.strip()[-80:], apk.strip()[-60:])
 
-for name, word in (("vehicles", "Vehicles"), ("expenses", "Expenses"), ("garage", "Garage"), ("more", "Settings")):
+OTA = "[ota]" in os.environ.get("COMMIT_MESSAGE", "")  # only the update button
+for name, word in (("more", "Settings"),) if OTA else (("vehicles", "Vehicles"), ("expenses", "Expenses"), ("garage", "Garage"), ("more", "Settings")):
     tap(name, tries=3); check(f"{name} screen", sees(word, wait=10)); shot(f"2-{name}")
 
 tap("app update, google maps key", tries=3)
@@ -153,6 +154,12 @@ if any("new version" in x.lower() for x in texts()):
     check("download reaches Android's install step",
           sees("Allow from this source", "Do you want to", "Update this app", "Install unknown apps", wait=120))
     shot("3-installer"); print(texts()[:12])
+    sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); sh("input keyevent 4"); time.sleep(4)
+    print("after coming back:", texts()[:6])
+    if tap("install", tries=3):
+        check("Android asks to install the update", sees("Do you want to", "Update this app", wait=30)); print(texts()[:8])
+if OTA:
+    print("===== RESULT:", "all passed" if not failures else "FAILED: " + "; ".join(failures)); sys.exit(1 if failures else 0)
 
 print("--- Google terms in the smaller app"); open_app(); tap("more", tries=3); tap("app update, google maps key", tries=3)
 for _ in range(14):
